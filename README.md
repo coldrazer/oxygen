@@ -52,9 +52,17 @@ Oxygen compiles to a single lightweight native Rust binary (**~14 MB** on Apple 
 
 ---
 
-## Moveable HUD & Hotkey (macOS)
+## Moveable Floating HUD & Hotkey (macOS)
 
-- **Drag anywhere** outside the three buttons to place the pill on any monitor; position persists in `~/.config/oxygen/hud_position.json`.
+<div align="center">
+  <img alt="Oxygen moveable floating HUD pill on macOS with drag grip, status dot, ON, START, OFF buttons, and on-device wake-word microphone toggle" src="assets/oxygen-hud-screenshot.png" width="92%">
+  <br>
+  <sub>Concept screenshot of the native Swift <code>OxygenHUD</code> floating pill (<code>324 × 42 pt</code>, frosted glass, non-activating, draggable across displays).</sub>
+</div>
+
+<br>
+
+- **Drag anywhere** outside the buttons to place the pill on any monitor; position persists in `~/.config/oxygen/hud_position.json`.
 - **`ON` (green):** Enables Oxygen MCP access (`~/.config/oxygen/mcp.state` → `on` and updates Antigravity via `agy mcp enable oxygen`).
 - **`START` → `LIVE` (blue):** Turns Oxygen ON and launches `oxygen run` in Terminal (automatically sourcing `~/.config/oxygen/env` and `~/.config/oxygen/config.toml` if present).
 - **`OFF` (red):** Disables Oxygen MCP access and immediately terminates active `oxygen` processes (`SIGTERM`, then `SIGKILL` if needed).

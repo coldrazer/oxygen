@@ -30,6 +30,7 @@
       </a>
       <nav class="nav-links" aria-label="Primary navigation">
         <a href="#features">Features</a>
+        <a href="#hud">HUD</a>
         <a href="#architecture">Architecture</a>
         <a href="#install">Install</a>
         <a href="#mcp">MCP Tools</a>
@@ -199,8 +200,34 @@
       </div>
     </section>
 
+    <!-- Floating HUD Spotlight -->
+    <section class="section section-alt" id="hud">
+      <div class="container">
+        <div class="hud-spotlight">
+          <div class="hud-spotlight-copy">
+            <span class="section-eyebrow">Featured · macOS Companion</span>
+            <h2>Always within reach.<br>Never in your way.</h2>
+            <p>The native Swift <code>OxygenHUD</code> pill floats gently above full-screen apps and Spaces without stealing focus. Drag it anywhere, flip MCP access live, launch voice sessions, or mute on-device wake word detection in a single click.</p>
+            <ul class="hud-checklist">
+              <li><span class="check-dot is-on"></span><span><strong>ON / OFF</strong> live MCP kill-switch synced with <code>⌃⌥D</code></span></li>
+              <li><span class="check-dot is-live"></span><span><strong>START → LIVE</strong> launches <code>oxygen run</code> and pauses wake word</span></li>
+              <li><span class="check-dot is-mic"></span><span><strong>On-device mic</strong> listens locally for <em>"Hey Oxygen on / start / off"</em></span></li>
+            </ul>
+            <div class="hud-cta">
+              <a class="btn btn-primary" href="#install">Install OxygenHUD</a>
+              <a class="btn btn-secondary" href="https://github.com/coldrazer/oxygen/blob/main/macos/OxygenHUD/README.md" target="_blank" rel="noopener">HUD Docs</a>
+            </div>
+          </div>
+          <figure class="hud-spotlight-media">
+            <img src="assets/oxygen-hud-screenshot.png" alt="Oxygen moveable floating HUD pill showcasing drag grip, status dot, ON, START, OFF buttons, and microphone wake-word toggle on macOS">
+            <figcaption>Concept screenshot of the <code>324 × 42 pt</code> frosted-glass <code>OxygenHUD</code> pill on macOS.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
     <!-- Architecture -->
-    <section class="section section-alt" id="architecture">
+    <section class="section" id="architecture">
       <div class="container">
         <div class="section-head">
           <span class="section-eyebrow">Architecture</span>
@@ -237,7 +264,7 @@
     </section>
 
     <!-- Install -->
-    <section class="section" id="install">
+    <section class="section section-alt" id="install">
       <div class="container">
         <div class="section-head">
           <span class="section-eyebrow">Quick Start</span>
@@ -303,7 +330,7 @@ oxygen run --text-only --prompt "Describe the active window."</code></pre>
     </section>
 
     <!-- MCP Tools -->
-    <section class="section section-alt" id="mcp">
+    <section class="section" id="mcp">
       <div class="container">
         <div class="section-head">
           <span class="section-eyebrow">Model Context Protocol</span>
@@ -358,7 +385,7 @@ oxygen run --text-only --prompt "Describe the active window."</code></pre>
     </section>
 
     <!-- Safety -->
-    <section class="section" id="safety">
+    <section class="section section-alt" id="safety">
       <div class="container">
         <div class="section-head">
           <span class="section-eyebrow">Safety &amp; Privacy</span>

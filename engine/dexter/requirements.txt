@@ -9,5 +9,5 @@ flash-linear-attention==0.5.2
 numpy==2.2.6
 msgpack==1.2.4
 websockets==16.1.1
-pillow==12.1.1
+pillow==13.0.0
 pytest==9.2.0

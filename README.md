@@ -1,83 +1,105 @@
 <div align="center">
 
-<img alt="Oxygen" src="assets/oxygen-logo.svg" width="96">
+<img alt="Oxygen — mouse pointer gliding across a modern dark display with an emerald and cyan motion trail" src="assets/oxygen-banner.png" width="100%">
+
+<br>
+
+<img alt="Oxygen Logo" src="assets/oxygen-logo.svg" width="64">
 
 # Oxygen
 
-**Lightweight native Rust desktop control agent with a moveable ON / START / OFF floating HUD, global hotkey, and live MCP gate.**
+**Native Rust desktop control agent with a moveable ON / START / OFF floating HUD, global hotkey kill-switch, and live stdio MCP gate.**
 
 <p>
+  <a href="https://coldrazer.github.io/oxygen/">Website</a> ·
   <a href="#features">Features</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#moveable-hud--hotkey-macos">Floating HUD &amp; Hotkey</a> ·
+  <a href="#moveable-hud--hotkey-macos">Floating HUD</a> ·
+  <a href="#quick-start">Quick Start</a> ·
   <a href="#mcp-integration">MCP</a> ·
-  <a href="#safety">Safety</a> ·
+  <a href="#safety--privacy">Safety</a> ·
   <a href="#attribution">Attribution</a>
 </p>
 
 <p>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-0EA5E9?style=flat-square"></a>
-  <img alt="Rust 1.89+" src="https://img.shields.io/badge/rust-native%20binary-111214?style=flat-square">
-  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20|%20Linux%20|%20Windows-555555?style=flat-square">
-  <a href="skills/oxygen/SKILL.md"><img alt="MCP stdio server" src="https://img.shields.io/badge/MCP-stdio%20server-111214?style=flat-square"></a>
+  <a href="https://coldrazer.github.io/oxygen/"><img alt="GitHub Pages" src="https://img.shields.io/badge/docs-coldrazer.github.io%2Foxygen-0EA5E9?style=flat-square"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-34D399?style=flat-square"></a>
+  <img alt="Rust 1.89+" src="https://img.shields.io/badge/rust-1.89%2B-111214?style=flat-square&logo=rust&logoColor=white">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-334155?style=flat-square">
+  <a href="skills/oxygen/SKILL.md"><img alt="MCP stdio server" src="https://img.shields.io/badge/MCP-live%20gated%20stdio-2563EB?style=flat-square"></a>
 </p>
 
 </div>
 
-Oxygen compiles to a single native Rust binary with no Electron or Chromium shell. It connects desktop screen capture, pointer/keyboard control, local safety gating, and any AI model (`Gemini Live`, `DeepSeek`, `Ollama`, or any OpenAI-compatible API) — plus a first-class **macOS moveable floating HUD** with instant **ON / START / OFF** controls, a global hotkey, and a live stdio MCP kill-switch gate.
+---
+
+Oxygen compiles to a single lightweight native Rust binary (**~14 MB** on Apple Silicon) with zero Electron or Chromium shell. It pairs low-latency screen capture, pointer & keyboard execution, and local safety gating with any AI model (`Ollama`, `DeepSeek`, `Gemini Live`, Anthropic, or any OpenAI-compatible API) — plus a native **macOS moveable floating HUD** and global hotkey kill-switch.
+
+> **Interactive site & live HUD demo:** Visit **[coldrazer.github.io/oxygen](https://coldrazer.github.io/oxygen/)** to try the draggable **ON / START / OFF** floating HUD right in your browser.
+
+---
 
 ## Features
 
-- **Moveable floating HUD (macOS):** A compact `290 × 42 pt` frosted-glass pill you can drag anywhere across displays (position persisted across logins), with **ON**, **START** (turns blue **LIVE** while a session is active), and **OFF** buttons.
-- **Global on/off hotkey:** Press **`⌃⌥D`** (`Control + Option + D`, customizable in `~/.config/oxygen/hotkey.json`) anywhere on macOS to enable/disable Oxygen MCP access and immediately terminate active `oxygen` processes.
-- **Live MCP gate (`oxygen-mcp-gate`):** Blocks tool calls immediately when OFF (even inside already-open sessions) without hanging the host, and lazily respawns `oxygen mcp` when toggled back ON.
-- **Any model:** Run free and offline with local `Ollama` + Whisper, pay-as-you-go with `DeepSeek` or OpenAI-compatible endpoints, or real-time voice + screen with `Gemini Live`.
-- **Cross-platform core:** macOS 14+ `ScreenCaptureKit` (with Quartz fallback), Linux X11 (and feature-gated Wayland), and Windows.
+| Capability | What Oxygen delivers |
+| :--- | :--- |
+| **Moveable Floating HUD** | Compact `290 × 42 pt` frosted-glass pill (`ON` / `START` / `OFF`). Drag anywhere across displays, floats above full-screen apps, never steals focus, saves coordinates across logins. |
+| **Global Hotkey (`⌃⌥D`)** | Native Carbon `RegisterEventHotKey` toggle — no Accessibility permission required. Fully customizable in `~/.config/oxygen/hotkey.json`. |
+| **Live Stdio MCP Gate** | `oxygen-mcp-gate` cuts off tool calls immediately when OFF (even in already-open agent sessions) without hanging the host, and lazily respawns `oxygen mcp` when turned back ON. |
+| **Any-Model Routing** | Run free & offline with local `Ollama` + Whisper, pay-as-you-go with `DeepSeek`, real-time voice + screen with `Gemini Live`, or any OpenAI-compatible endpoint. |
+| **Cross-Platform Core** | macOS 14+ `ScreenCaptureKit` (Quartz fallback), Linux X11 (feature-gated Wayland), and Windows. |
+| **Local Safety Boundaries** | Physical mouse/key takeover, double-`Esc` or `OFF` emergency stop, HUD-excluded captures, and local `Confirm` lock for destructive actions. |
 
-## Install
+---
 
-### Core Rust binary
+## Moveable HUD & Hotkey (macOS)
+
+- **Drag anywhere** outside the three buttons to place the pill on any monitor; position persists in `~/.config/oxygen/hud_position.json`.
+- **`ON` (green):** Enables Oxygen MCP access (`~/.config/oxygen/mcp.state` → `on` and updates Antigravity via `agy mcp enable oxygen`).
+- **`START` → `LIVE` (blue):** Turns Oxygen ON and launches `oxygen run` in Terminal (automatically sourcing `~/.config/oxygen/env` and `~/.config/oxygen/config.toml` if present).
+- **`OFF` (red):** Disables Oxygen MCP access and immediately terminates active `oxygen` processes (`SIGTERM`, then `SIGKILL` if needed).
+- **Synced everywhere:** Floating pill, menu bar power icon, global hotkey (`⌃⌥D`), and `oxygen hud` / `oxygen-toggle` CLI stay synced in real time via Darwin notifications.
+- **Show / Hide / Reset:** Right-click the floating pill or click the menu bar power icon.
+
+See [macos/OxygenHUD/README.md](macos/OxygenHUD/README.md) for architecture and hotkey customization details.
+
+---
+
+## Quick Start
+
+### 1. Build & install the core Rust binary
 
 ```sh
-# Build from source (Rust 1.89+)
-cargo install --locked --git https://github.com/coldrazer/oxygen
-
-# Or run from a local clone
+git clone https://github.com/coldrazer/oxygen.git
+cd oxygen
 cargo build --release --locked
 install -m 755 target/release/oxygen ~/.local/bin/oxygen
 ```
 
-### Moveable HUD + global hotkey + MCP gate (macOS)
+Or install directly with Cargo (Rust 1.89+):
+
+```sh
+cargo install --locked --git https://github.com/coldrazer/oxygen
+```
+
+### 2. Install the moveable HUD, global hotkey & MCP gate (macOS)
 
 ```sh
 sh macos/OxygenHUD/install.sh
 ```
 
-This builds and signs `~/Applications/OxygenHUD.app`, installs `oxygen-toggle` and `oxygen-mcp-gate` into `~/.local/bin/`, creates `~/.config/oxygen/start-session.command`, and loads the `com.oxygen.hud` LaunchAgent so the HUD and hotkey start automatically at login.
+This builds and ad-hoc signs `~/Applications/OxygenHUD.app`, installs `oxygen-toggle` and `oxygen-mcp-gate` to `~/.local/bin/`, creates `~/.config/oxygen/start-session.command`, and loads the `com.oxygen.hud` LaunchAgent.
 
-See [macos/OxygenHUD/README.md](macos/OxygenHUD/README.md) for full details and hotkey customization.
-
-## Quick start
+### 3. Verify & run
 
 ```sh
-# Check host permissions, audio tools, and model config
-oxygen doctor --json
-
-# Open/show the floating HUD or control ON/OFF state from the CLI
-oxygen hud
-oxygen hud on
-oxygen hud off
-oxygen hud toggle
-oxygen hud status
-
-# Start an interactive voice + screen session
-oxygen run
-
-# Typed session (no microphone)
+oxygen doctor --json          # Check permissions, audio, and model config
+oxygen hud                    # Open or reveal the floating HUD
+oxygen hud on | off | toggle  # Switch MCP state & stop active processes
+oxygen hud status             # Print current state (on / off)
+oxygen run                    # Interactive voice + screen session
 oxygen run --text-only --prompt "Describe the active window."
-
-# Custom model routing (see oxygen.example.toml)
 oxygen run --config oxygen.example.toml
+oxygen bench --output runs/bench --json
 ```
 
 Store API keys locally outside git:
@@ -88,19 +110,11 @@ printf 'GEMINI_API_KEY=...\nDEEPSEEK_API_KEY=...\n' > ~/.config/oxygen/env
 chmod 600 ~/.config/oxygen/env
 ```
 
-## Moveable HUD & hotkey (macOS)
+---
 
-- **Drag anywhere** outside the buttons to reposition; saved to `~/.config/oxygen/hud_position.json`.
-- **Non-activating:** Click buttons immediately without pulling focus from your active app.
-- **`ON`:** Enables Oxygen MCP access (`~/.config/oxygen/mcp.state` → `on`, updates Antigravity config via `agy mcp enable oxygen`).
-- **`START` / `LIVE`:** Turns Oxygen ON and launches `oxygen run` in Terminal.
-- **`OFF`:** Disables Oxygen MCP access and immediately stops active `oxygen` processes.
-- **Global hotkey:** Default **`⌃⌥D`**. Edit `~/.config/oxygen/hotkey.json` and click the menu bar power icon → **Reload Hotkey Config**.
-- **Right-click the HUD** (or click the menu bar icon) to hide/show the pill or reset its position.
+## MCP Integration
 
-## MCP integration
-
-Use `oxygen-mcp-gate` for live ON/OFF gating inside Antigravity or any stdio MCP host:
+Point Antigravity, Claude Code, Cursor, or any stdio MCP host at `oxygen-mcp-gate` for instant live ON/OFF gating:
 
 ```json
 {
@@ -115,29 +129,39 @@ Use `oxygen-mcp-gate` for live ON/OFF gating inside Antigravity or any stdio MCP
 
 Or print the direct binary config with `oxygen mcp --print-config`.
 
-| MCP tool | Purpose |
-| --- | --- |
-| `desktop_observe` | Capture a HUD-excluded PNG screenshot and display geometry. |
-| `desktop_act` | Execute a pointer/key/wait action or semantic update (destructive actions pause at local `Confirm`). |
-| `overlay_annotate` | Draw click-through highlights (`circle`, `box`, `arrow`, `label`) or clear with `shapes: []`. |
-| `session_status` | Read session state and revision counters. |
-| `session_resume` | Resume a paused or stopped session explicitly. |
-| `session_stop` | Halt automation and release held inputs immediately. |
+| Tool | Purpose | Safety behavior |
+| :--- | :--- | :--- |
+| `desktop_observe` | Capture a PNG screenshot and display/window geometry. | Excludes Oxygen's overlay automatically. |
+| `desktop_act` | Execute pointer, drag, scroll, key, text, or semantic actions. | Fenced by observation envelope; destructive actions require local **Confirm**. |
+| `overlay_annotate` | Draw click-through `circle`, `box`, `arrow`, or `label` overlays. | Pass `shapes: []` to clear immediately. |
+| `session_status` | Read session state and revision counters. | Read-only local state check. |
+| `session_resume` | Explicitly resume a paused or stopped session. | Blocked while `oxygen-mcp-gate` is OFF. |
+| `session_stop` | Halt automation, release held input, flush audio. | Prioritized ahead of queued stdio calls. |
 
-## Safety
+---
 
-- **Physical takeover:** Moving your mouse past the deadband or pressing any key pauses automation immediately.
-- **Instant stop:** Press `Escape` twice, click `Stop`, press `⌃⌥D`, or click **`OFF`** on the floating HUD.
-- **Local `Confirm` gate:** Destructive actions require clicking local `Confirm` on the desktop overlay; MCP calls cannot bypass it.
-- **HUD exclusion:** Screen captures exclude the Oxygen overlay automatically.
+## Safety & Privacy
 
-## Docs
+| Mode | What leaves your machine | Destination |
+| :--- | :--- | :--- |
+| **Local `Ollama` + Whisper** | Nothing | `127.0.0.1` / LAN only |
+| **Turn-based API** (`DeepSeek` / OpenAI-compat) | HUD-excluded screenshots + text history | Configured endpoint per turn |
+| **Live voice** (`Gemini Live`) | Mic PCM audio + periodic screenshots | Gemini Live API while active |
+| **`oxygen doctor` / local bench** | Nothing (TCP probe only if configured) | Local machine only |
 
-- [macOS setup & ScreenCaptureKit](docs/macos.md)
-- [macOS OxygenHUD companion](macos/OxygenHUD/README.md)
-- [Linux Wayland & X11 guide](docs/wayland.md)
-- [Agent setup skill](skills/oxygen/SKILL.md)
+---
+
+## Documentation
+
+- [Live Site & Interactive HUD Demo](https://coldrazer.github.io/oxygen/)
+- [macOS Setup & ScreenCaptureKit](docs/macos.md)
+- [OxygenHUD Companion Guide](macos/OxygenHUD/README.md)
+- [Linux Wayland & X11 Guide](docs/wayland.md)
+- [Agent Setup Skill](skills/oxygen/SKILL.md)
+- [Example Model Routing Config](oxygen.example.toml)
+
+---
 
 ## Attribution
 
-Oxygen is licensed under the [Apache License 2.0](LICENSE). It is a derivative work based on [DeskDive](https://github.com/lymvista/DeskDive) v0.3.0 (Copyright © 2026 DeskDive contributors, licensed under MIT OR Apache-2.0). See [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES/](THIRD_PARTY_LICENSES/) for full attribution and license notices.
+Oxygen is licensed under the [Apache License 2.0](LICENSE). It is a derivative work based on [DeskDive](https://github.com/lymvista/DeskDive) v0.3.0 (Copyright © 2026 DeskDive contributors, dual-licensed MIT OR Apache-2.0). See [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES/](THIRD_PARTY_LICENSES/) for full attribution and license texts.

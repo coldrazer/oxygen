@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Oxygen — Native Rust Desktop Control Agent &amp; Floating HUD</title>
+  <meta name="description" content="Oxygen is a lightweight native Rust desktop control agent with a moveable ON / START / OFF floating HUD, global hotkey kill-switch, and live stdio MCP gate.">
+  <meta property="og:title" content="Oxygen — Native Rust Desktop Control Agent">
+  <meta property="og:description" content="Lightweight native desktop automation with a moveable ON / START / OFF floating HUD, global hotkey, any-model routing, and live MCP gating.">
+  <meta property="og:image" content="assets/oxygen-banner.png">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#060911">
+  <link rel="icon" type="image/svg+xml" href="assets/oxygen-logo.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="bg-orb bg-orb-emerald" aria-hidden="true"></div>
+  <div class="bg-orb bg-orb-blue" aria-hidden="true"></div>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <!-- Navigation -->
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Oxygen Home">
+        <img src="assets/oxygen-logo.svg" alt="" width="28" height="28">
+        <span>Oxygen</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#features">Features</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#install">Install</a>
+        <a href="#mcp">MCP Tools</a>
+        <a href="#safety">Safety</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost" href="https://github.com/coldrazer/oxygen" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.35.78 1.05.78 2.12 0 1.53-.01 2.77-.01 3.15 0 .31.21.67.8.56A11.52 11.52 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary" href="#install">Get Started</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>Apache-2.0 · Native Rust · macOS · Linux · Windows</span>
+          </div>
+          <h1>Control your desktop<br><span class="gradient-text">at millisecond speed.</span></h1>
+          <p class="hero-lead">
+            A single native Rust binary with no Electron shell. Connect screen capture, pointer &amp; keyboard control, and any AI model — anchored by a moveable <strong>ON / START / OFF</strong> floating HUD, global hotkey kill-switch, and live stdio MCP gate.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="#install">
+              <span>Install Oxygen</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6"/>
+              </svg>
+            </a>
+            <a class="btn btn-secondary btn-lg" href="https://github.com/coldrazer/oxygen" target="_blank" rel="noopener">
+              <span>Browse Source</span>
+            </a>
+          </div>
+          <div class="hero-stats" role="list" aria-label="Key specifications">
+            <div class="stat" role="listitem">
+              <span class="stat-value">~14 MB</span>
+              <span class="stat-label">Native macOS binary</span>
+            </div>
+            <div class="stat" role="listitem">
+              <span class="stat-value">⌃⌥D</span>
+              <span class="stat-label">Global kill-switch hotkey</span>
+            </div>
+            <div class="stat" role="listitem">
+              <span class="stat-value">6 Tools</span>
+              <span class="stat-label">Live-gated MCP server</span>
+            </div>
+            <div class="stat" role="listitem">
+              <span class="stat-value">0</span>
+              <span class="stat-label">Electron / Chromium overhead</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Hero Stage -->
+        <div class="stage-shell">
+          <div class="stage-chrome">
+            <div class="traffic-lights" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="stage-title">Oxygen Desktop Stage · Drag the floating HUD pill below</div>
+            <div class="stage-state" id="stageStateLabel">
+              <span class="state-dot is-on" id="stageStateDot"></span>
+              <span id="stageStateText">MCP Enabled</span>
+            </div>
+          </div>
+
+          <div class="stage" id="hudStage">
+            <img src="assets/oxygen-banner.png" alt="Luminous mouse pointer gliding across a dark modern computer screen with an emerald and cyan motion trail" class="stage-banner" draggable="false">
+            <div class="stage-vignette" aria-hidden="true"></div>
+
+            <!-- Interactive Draggable Oxygen HUD Pill -->
+            <div class="oxygen-pill" id="oxygenPill" role="group" aria-label="Interactive Oxygen HUD preview">
+              <div class="pill-grip" title="Drag to move HUD" aria-hidden="true">
+                <span></span><span></span>
+                <span></span><span></span>
+                <span></span><span></span>
+              </div>
+              <span class="pill-dot is-on" id="pillDot" aria-hidden="true"></span>
+              <span class="pill-name">Oxygen</span>
+              <span class="pill-divider" aria-hidden="true"></span>
+              <button type="button" class="pill-btn is-on" id="btnOn" aria-pressed="true">ON</button>
+              <button type="button" class="pill-btn" id="btnStart" aria-pressed="false">START</button>
+              <button type="button" class="pill-btn" id="btnOff" aria-pressed="false">OFF</button>
+            </div>
+
+            <div class="stage-caption" id="stageCaption">
+              Drag the pill anywhere inside the frame · Click <strong>ON</strong>, <strong>START</strong>, or <strong>OFF</strong> to preview
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Bento Grid -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow">Features</span>
+          <h2>Built for speed, clarity, and total local control.</h2>
+          <p>Everything you need to run desktop agents safely — whether from your voice, terminal, or coding assistant.</p>
+        </div>
+
+        <div class="bento">
+          <article class="card bento-wide">
+            <div class="card-icon icon-emerald" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="8" width="18" height="8" rx="4"/>
+                <circle cx="8" cy="12" r="1.5" fill="currentColor"/>
+                <path d="M13 12h4"/>
+              </svg>
+            </div>
+            <h3>Moveable Floating HUD (macOS)</h3>
+            <p>A crisp <code>290 × 42 pt</code> frosted-glass pill that floats above full-screen apps and Spaces without stealing focus. Drag it anywhere, persist its coordinates across logins, and toggle <strong>ON</strong>, <strong>START</strong> (turns blue <strong>LIVE</strong>), or <strong>OFF</strong> in one click.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon icon-sky" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="6" width="20" height="12" rx="2"/>
+                <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>
+              </svg>
+            </div>
+            <h3>Global Hotkey (⌃⌥D)</h3>
+            <p>Powered by native Carbon <code>RegisterEventHotKey</code> — zero Accessibility prompt needed. Customize modifiers and key in <code>~/.config/oxygen/hotkey.json</code>.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon icon-blue" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v6M12 16v6M4.93 4.93l4.24 4.24M14.83 14.83l4.24 4.24M2 12h6M16 12h6"/>
+              </svg>
+            </div>
+            <h3>Live Stdio MCP Gate</h3>
+            <p><code>oxygen-mcp-gate</code> blocks calls instantly when OFF — even in already-open agent sessions — and lazily respawns <code>oxygen mcp</code> when switched back ON.</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon icon-emerald" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/>
+              </svg>
+            </div>
+            <h3>Any-Model Routing</h3>
+            <p>Run free &amp; offline with local <code>Ollama</code> + Whisper, low-cost with <code>DeepSeek</code>, real-time voice with <code>Gemini Live</code>, or any OpenAI-compatible endpoint.</p>
+          </article>
+
+          <article class="card bento-wide">
+            <div class="card-icon icon-sky" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+                <path d="m9 12 2 2 4-4"/>
+              </svg>
+            </div>
+            <h3>Local-First Safety Boundaries</h3>
+            <p>Physical mouse movement or any keypress pauses automation immediately. Double-<code>Esc</code> or <strong>OFF</strong> halts execution and releases held inputs. Destructive clicks lock in review mode until you physically click local <strong>Confirm</strong> — unreachable from MCP or synthetic input.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section class="section section-alt" id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow">Architecture</span>
+          <h2>One tight loop, kept local where latency matters.</h2>
+          <p>Models stay swappable in TOML while capture, window geometry, safety checks, and input injection run natively in Rust.</p>
+        </div>
+
+        <div class="flow-grid">
+          <div class="flow-step">
+            <span class="step-num">01</span>
+            <h3>Observe</h3>
+            <p>HUD-excluded capture via macOS <code>ScreenCaptureKit</code> (Quartz fallback), Linux X11/Wayland, or Win32.</p>
+          </div>
+          <div class="flow-arrow" aria-hidden="true">→</div>
+          <div class="flow-step">
+            <span class="step-num">02</span>
+            <h3>Plan &amp; Route</h3>
+            <p>Swappable brains: <code>Ollama</code>, <code>DeepSeek</code>, <code>Gemini Live</code>, Anthropic, or OpenAI-compatible APIs.</p>
+          </div>
+          <div class="flow-arrow" aria-hidden="true">→</div>
+          <div class="flow-step">
+            <span class="step-num">03</span>
+            <h3>Safety Gate</h3>
+            <p>Envelope fencing, physical takeover detection, instant <code>⌃⌥D</code> kill-switch, and local <strong>Confirm</strong> review.</p>
+          </div>
+          <div class="flow-arrow" aria-hidden="true">→</div>
+          <div class="flow-step">
+            <span class="step-num">04</span>
+            <h3>Act &amp; Verify</h3>
+            <p>Native pointer/key execution with click-through overlay annotations and OS/visual state checks.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow">Quick Start</span>
+          <h2>Up and running in under a minute.</h2>
+          <p>Requires Rust 1.89+ to build from source, and Xcode Command Line Tools on macOS for the native Swift HUD companion.</p>
+        </div>
+
+        <div class="tabs-shell">
+          <div class="tabs" role="tablist" aria-label="Installation method">
+            <button type="button" class="tab is-active" role="tab" aria-selected="true" data-tab="macos">macOS Full Setup</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-tab="cargo">Cargo Source Build</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-tab="mcp-cfg">Antigravity / MCP</button>
+          </div>
+
+          <div class="code-panel is-active" data-panel="macos">
+            <div class="code-header">
+              <span>Terminal · Build binary + install moveable OxygenHUD</span>
+              <button type="button" class="copy-btn" data-copy="code-macos">Copy</button>
+            </div>
+            <pre><code id="code-macos">git clone https://github.com/coldrazer/oxygen.git
+cd oxygen
+cargo build --release --locked
+install -m 755 target/release/oxygen ~/.local/bin/oxygen
+sh macos/OxygenHUD/install.sh
+oxygen doctor --json</code></pre>
+          </div>
+
+          <div class="code-panel" data-panel="cargo">
+            <div class="code-header">
+              <span>Terminal · Install CLI binary directly from GitHub</span>
+              <button type="button" class="copy-btn" data-copy="code-cargo">Copy</button>
+            </div>
+            <pre><code id="code-cargo">cargo install --locked --git https://github.com/coldrazer/oxygen
+oxygen doctor --json
+oxygen run --text-only --prompt "Describe the active window."</code></pre>
+          </div>
+
+          <div class="code-panel" data-panel="mcp-cfg">
+            <div class="code-header">
+              <span>mcp_config.json · Live-gated stdio MCP server</span>
+              <button type="button" class="copy-btn" data-copy="code-mcp">Copy</button>
+            </div>
+            <pre><code id="code-mcp">{
+  "mcpServers": {
+    "oxygen": {
+      "command": "/Users/&lt;you&gt;/.local/bin/oxygen-mcp-gate",
+      "args": ["--headless"]
+    }
+  }
+}</code></pre>
+          </div>
+        </div>
+
+        <div class="cli-grid">
+          <div class="cli-item"><code>oxygen hud</code><span>Launch or reveal the floating HUD</span></div>
+          <div class="cli-item"><code>oxygen hud on | off | toggle</code><span>Switch MCP state &amp; stop processes</span></div>
+          <div class="cli-item"><code>oxygen run</code><span>Start interactive voice + screen session</span></div>
+          <div class="cli-item"><code>oxygen mcp --print-config</code><span>Print canonical stdio MCP config</span></div>
+          <div class="cli-item"><code>oxygen doctor --json</code><span>Check permissions, audio, and models</span></div>
+          <div class="cli-item"><code>oxygen bench --output runs/</code><span>Benchmark capture &amp; model latency</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MCP Tools -->
+    <section class="section section-alt" id="mcp">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow">Model Context Protocol</span>
+          <h2>Six minimal, fenced desktop tools.</h2>
+          <p>Works with Antigravity, Claude Code, Cursor, Codex, and OpenCode over line-delimited stdio JSON-RPC.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>Purpose</th>
+                <th>Safety behavior</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>desktop_observe</code></td>
+                <td>Capture a PNG screenshot and display/window geometry.</td>
+                <td>Excludes Oxygen's overlay automatically.</td>
+              </tr>
+              <tr>
+                <td><code>desktop_act</code></td>
+                <td>Submit pointer, drag, scroll, key, text, or semantic action.</td>
+                <td>Fenced by observation envelope; destructive actions require local <strong>Confirm</strong>.</td>
+              </tr>
+              <tr>
+                <td><code>overlay_annotate</code></td>
+                <td>Draw click-through <code>circle</code>, <code>box</code>, <code>arrow</code>, or <code>label</code> overlays.</td>
+                <td>Pass <code>shapes: []</code> to clear immediately.</td>
+              </tr>
+              <tr>
+                <td><code>session_status</code></td>
+                <td>Inspect control state and revision counters.</td>
+                <td>Read-only local state check.</td>
+              </tr>
+              <tr>
+                <td><code>session_resume</code></td>
+                <td>Explicitly resume a paused or stopped session.</td>
+                <td>No-op while blocked by <code>oxygen-mcp-gate</code> OFF.</td>
+              </tr>
+              <tr>
+                <td><code>session_stop</code></td>
+                <td>Halt automation, release held keys/buttons, flush audio.</td>
+                <td>Prioritized ahead of queued stdio calls.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Safety -->
+    <section class="section" id="safety">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-eyebrow">Safety &amp; Privacy</span>
+          <h2>Know exactly what leaves your machine.</h2>
+          <p>Oxygen keeps execution and emergency controls strictly local across every mode.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mode</th>
+                <th>Data sent off-device</th>
+                <th>Destination</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Local <code>Ollama</code> + Whisper</strong></td>
+                <td>Nothing</td>
+                <td><code>127.0.0.1</code> / LAN only</td>
+              </tr>
+              <tr>
+                <td><strong>Turn-based API</strong> (<code>DeepSeek</code> / OpenAI-compat)</td>
+                <td>HUD-excluded screenshots + text history</td>
+                <td>Configured endpoint on each turn</td>
+              </tr>
+              <tr>
+                <td><strong>Live voice</strong> (<code>Gemini Live</code>)</td>
+                <td>Mic PCM audio + periodic screenshots</td>
+                <td>Gemini Live API while active</td>
+              </tr>
+              <tr>
+                <td><strong><code>oxygen doctor</code> / local bench</strong></td>
+                <td>Nothing (TCP probe only if configured)</td>
+                <td>Local machine only</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/oxygen-logo.svg" alt="" width="24" height="24">
+        <div>
+          <strong>Oxygen</strong>
+          <p>Apache-2.0 License · Derivative work based on <a href="https://github.com/lymvista/DeskDive" target="_blank" rel="noopener">DeskDive</a> v0.3.0 (MIT OR Apache-2.0).</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/coldrazer/oxygen" target="_blank" rel="noopener">Repository</a>
+        <a href="https://github.com/coldrazer/oxygen/blob/main/macos/OxygenHUD/README.md" target="_blank" rel="noopener">HUD Docs</a>
+        <a href="https://github.com/coldrazer/oxygen/blob/main/NOTICE" target="_blank" rel="noopener">NOTICE</a>
+        <a href="https://github.com/coldrazer/oxygen/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

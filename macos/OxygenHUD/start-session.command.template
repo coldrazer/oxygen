@@ -1,0 +1,13 @@
+#!/bin/sh
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+if [ -f "$HOME/.config/oxygen/env" ]; then
+  set -a
+  . "$HOME/.config/oxygen/env"
+  set +a
+fi
+echo "Oxygen interactive session — press Esc twice or type 'quit' to stop."
+if [ -f "$HOME/.config/oxygen/config.toml" ]; then
+  exec __OXYGEN_BIN__ run --config "$HOME/.config/oxygen/config.toml"
+else
+  exec __OXYGEN_BIN__ run
+fi

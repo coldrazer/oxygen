@@ -1,0 +1,398 @@
+#!/usr/bin/python3
+"""Live on/off stdio MCP gate for Oxygen.
+
+Sits between an MCP host (e.g. Antigravity) and the `oxygen mcp` binary.
+Checks ~/.config/oxygen/mcp.state (`on` or `off`, default `on`):
+- When ON: spawns `oxygen mcp <args>` and proxies JSON-RPC messages cleanly.
+- When OFF: blocks tool calls immediately without spawning `oxygen`, and if
+  `oxygen` is killed mid-call by the hotkey/HUD, returns a clean MCP tool error
+  instead of hanging the host.
+- When toggled back ON in the same session: lazily respawns `oxygen mcp`,
+  replays the saved MCP `initialize` handshake, and resumes seamlessly.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+OXYGEN_BIN = os.environ.get(
+    "OXYGEN_BIN", str(Path.home() / ".local" / "bin" / "oxygen")
+)
+CONFIG_DIR = Path(
+    os.environ.get("OXYGEN_CONFIG_DIR", str(Path.home() / ".config" / "oxygen"))
+)
+STATE_FILE = CONFIG_DIR / "mcp.state"
+TOOLS_CACHE = CONFIG_DIR / "tools_cache.json"
+DEFAULT_HOTKEY_HINT = "Control+Option+D"
+
+
+def read_hotkey_hint() -> str:
+    hotkey_file = CONFIG_DIR / "hotkey.json"
+    try:
+        data = json.loads(hotkey_file.read_text(encoding="utf-8"))
+        mods = data.get("modifiers", [])
+        key = str(data.get("key", "d")).upper()
+        if mods and key:
+            label = "+".join(str(m).capitalize() for m in mods)
+            return f"{label}+{key}"
+    except Exception:
+        pass
+    return DEFAULT_HOTKEY_HINT
+
+
+def is_enabled() -> bool:
+    try:
+        val = STATE_FILE.read_text(encoding="utf-8").strip().lower()
+        return val not in ("off", "0", "false", "disabled")
+    except FileNotFoundError:
+        return True
+    except Exception:
+        return True
+
+
+def load_cached_tools() -> Dict[str, Any]:
+    try:
+        data = json.loads(TOOLS_CACHE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("tools"), list):
+            return data
+    except Exception:
+        pass
+    return {"tools": []}
+
+
+def save_cached_tools(result: Any) -> None:
+    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+        return
+    try:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = TOOLS_CACHE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(result), encoding="utf-8")
+        os.replace(tmp, TOOLS_CACHE)
+    except Exception:
+        pass
+
+
+class OxygenGate:
+    def __init__(self, extra_args: list) -> None:
+        self.extra_args = extra_args
+        self.lock = threading.Lock()
+        self.stdout_lock = threading.Lock()
+        self.child: Optional[subprocess.Popen] = None
+        self.reader_thread: Optional[threading.Thread] = None
+        self.saved_init_req: Optional[Dict[str, Any]] = None
+        self.saved_initialized_notif: Optional[Dict[str, Any]] = None
+        self.in_flight: Dict[str, tuple] = {}
+        self.shutting_down = False
+
+    @staticmethod
+    def _id_key(req_id: Any) -> str:
+        return json.dumps(req_id, sort_keys=True)
+
+    def send_client(self, msg: Dict[str, Any]) -> None:
+        line = json.dumps(msg, separators=(",", ":")) + "\n"
+        with self.stdout_lock:
+            try:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            except BrokenPipeError:
+                self.shutting_down = True
+
+    def send_off_response(self, req_id: Any, method: str, interrupted: bool = False) -> None:
+        hint = read_hotkey_hint()
+        if interrupted:
+            text = (
+                f"Oxygen was turned OFF (hotkey {hint}). "
+                "The active Oxygen process was stopped immediately."
+            )
+        else:
+            text = (
+                f"Oxygen MCP is currently OFF. "
+                f"Click ON on the Oxygen HUD, press {hint}, or run `oxygen hud on`."
+            )
+        if method == "tools/call":
+            self.send_client(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "isError": True,
+                        "content": [{"type": "text", "text": text}],
+                    },
+                }
+            )
+        else:
+            self.send_client(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32000, "message": text},
+                }
+            )
+
+    def stop_child(self) -> None:
+        with self.lock:
+            proc = self.child
+            self.child = None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=0.5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    def _reader_loop(self, proc: subprocess.Popen) -> None:
+        assert proc.stdout is not None
+        try:
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+
+                if "id" in msg and msg["id"] is not None:
+                    key = self._id_key(msg["id"])
+                    with self.lock:
+                        entry = self.in_flight.pop(key, None)
+                    if entry is not None:
+                        _, method = entry
+                        if method == "tools/list" and "result" in msg:
+                            save_cached_tools(msg["result"])
+
+                self.send_client(msg)
+        finally:
+            with self.lock:
+                if self.child is proc:
+                    self.child = None
+                orphaned = list(self.in_flight.values())
+                self.in_flight.clear()
+
+            if not self.shutting_down:
+                turned_off = not is_enabled()
+                for req_id, method in orphaned:
+                    self.send_off_response(req_id, method, interrupted=turned_off)
+
+    def ensure_child(self, replay_init: bool) -> Optional[subprocess.Popen]:
+        with self.lock:
+            if self.child is not None and self.child.poll() is None:
+                return self.child
+
+        cmd = [OXYGEN_BIN, "mcp", *self.extra_args]
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=sys.stderr,
+                text=True,
+                bufsize=1,
+            )
+        except Exception as exc:
+            sys.stderr.write(f"oxygen-mcp-gate: failed to spawn {cmd}: {exc}\n")
+            sys.stderr.flush()
+            return None
+
+        if replay_init and self.saved_init_req is not None:
+            assert proc.stdin is not None and proc.stdout is not None
+            init_id = self.saved_init_req.get("id")
+            try:
+                proc.stdin.write(json.dumps(self.saved_init_req) + "\n")
+                proc.stdin.flush()
+                for raw_line in proc.stdout:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        resp = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if resp.get("id") == init_id:
+                        break
+                notif = self.saved_initialized_notif or {
+                    "jsonrpc": "2.0",
+                    "method": "notifications/initialized",
+                }
+                proc.stdin.write(json.dumps(notif) + "\n")
+                proc.stdin.flush()
+            except Exception as exc:
+                sys.stderr.write(f"oxygen-mcp-gate: init replay failed: {exc}\n")
+                sys.stderr.flush()
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                return None
+
+        with self.lock:
+            self.child = proc
+
+        t = threading.Thread(target=self._reader_loop, args=(proc,), daemon=True)
+        with self.lock:
+            self.reader_thread = t
+        t.start()
+        return proc
+
+    def forward(self, proc: subprocess.Popen, msg: Dict[str, Any], method: str) -> None:
+        req_id = msg.get("id")
+        if req_id is not None:
+            key = self._id_key(req_id)
+            with self.lock:
+                self.in_flight[key] = (req_id, method)
+        try:
+            assert proc.stdin is not None
+            proc.stdin.write(json.dumps(msg, separators=(",", ":")) + "\n")
+            proc.stdin.flush()
+        except Exception:
+            if req_id is not None:
+                key = self._id_key(req_id)
+                with self.lock:
+                    self.in_flight.pop(key, None)
+                self.send_off_response(req_id, method, interrupted=(not is_enabled()))
+
+    def handle_message(self, msg: Dict[str, Any]) -> None:
+        method = str(msg.get("method", ""))
+        req_id = msg.get("id")
+
+        if method == "initialize":
+            self.saved_init_req = msg
+            if is_enabled():
+                proc = self.ensure_child(replay_init=False)
+                if proc is not None:
+                    self.forward(proc, msg, method)
+                    return
+            proto = "2024-11-05"
+            params = msg.get("params")
+            if isinstance(params, dict) and isinstance(params.get("protocolVersion"), str):
+                proto = params["protocolVersion"]
+            self.send_client(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "protocolVersion": proto,
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "oxygen", "version": "0.1.0"},
+                    },
+                }
+            )
+            return
+
+        if method == "notifications/initialized":
+            self.saved_initialized_notif = msg
+            with self.lock:
+                proc = self.child if (self.child and self.child.poll() is None) else None
+            if proc is not None and is_enabled():
+                self.forward(proc, msg, method)
+            return
+
+        if method == "ping":
+            with self.lock:
+                proc = self.child if (self.child and self.child.poll() is None) else None
+            if proc is not None and is_enabled():
+                self.forward(proc, msg, method)
+            elif req_id is not None:
+                self.send_client({"jsonrpc": "2.0", "id": req_id, "result": {}})
+            return
+
+        if method == "tools/list":
+            if is_enabled():
+                proc = self.ensure_child(replay_init=True)
+                if proc is not None:
+                    self.forward(proc, msg, method)
+                    return
+            if req_id is not None:
+                self.send_client(
+                    {"jsonrpc": "2.0", "id": req_id, "result": load_cached_tools()}
+                )
+            return
+
+        if method == "tools/call":
+            if not is_enabled():
+                self.stop_child()
+                if req_id is not None:
+                    self.send_off_response(req_id, method, interrupted=False)
+                return
+            proc = self.ensure_child(replay_init=True)
+            if proc is None:
+                if req_id is not None:
+                    self.send_client(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "isError": True,
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": f"Failed to start Oxygen MCP binary at {OXYGEN_BIN}.",
+                                    }
+                                ],
+                            },
+                        }
+                    )
+                return
+            self.forward(proc, msg, method)
+            return
+
+        if is_enabled():
+            proc = self.ensure_child(replay_init=True)
+            if proc is not None:
+                self.forward(proc, msg, method)
+                return
+        if req_id is not None:
+            self.send_off_response(req_id, method, interrupted=False)
+
+    def run(self) -> int:
+        def _handle_signal(_signum: int, _frame: Any) -> None:
+            self.shutting_down = True
+            self.stop_child()
+            sys.exit(0)
+
+        signal.signal(signal.SIGTERM, _handle_signal)
+        signal.signal(signal.SIGINT, _handle_signal)
+
+        try:
+            for raw_line in sys.stdin:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(msg, dict):
+                    self.handle_message(msg)
+        finally:
+            self.shutting_down = True
+            with self.lock:
+                proc = self.child
+                reader = self.reader_thread
+            if proc is not None and proc.poll() is None:
+                try:
+                    if proc.stdin is not None:
+                        proc.stdin.close()
+                except Exception:
+                    pass
+                if reader is not None and reader.is_alive():
+                    reader.join(timeout=2.0)
+            self.stop_child()
+        return 0
+
+
+def main() -> int:
+    gate = OxygenGate(sys.argv[1:])
+    return gate.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

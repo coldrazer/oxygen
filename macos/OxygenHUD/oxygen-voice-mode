@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+"""Switch Oxygen voice/model routing between offline (Whisper+Ollama), live (Gemini Live), and DeepSeek."""
+
+import argparse
+import os
+import re
+import sys
+from pathlib import Path
+
+CONFIG_DIR = Path(
+    os.environ.get("OXYGEN_CONFIG_DIR", str(Path.home() / ".config" / "oxygen"))
+)
+CONFIG_FILE = CONFIG_DIR / "config.toml"
+ENV_FILE = CONFIG_DIR / "env"
+
+MODES = {
+    "offline": ("whisper", "ollama_local", "Offline voice (local Whisper + Ollama)"),
+    "live": ("passthrough", "live", "Gemini Live (two-way real-time voice + screen)"),
+    "deepseek": ("whisper", "fast", "Hybrid voice (local Whisper STT + DeepSeek)"),
+}
+
+DEFAULT_CONFIG = """# Oxygen voice & model routing configuration.
+# Switch modes anytime with: oxygen-voice-mode offline | live | deepseek | status
+# Keep API keys in ~/.config/oxygen/env (chmod 600), never in git.
+
+[routing]
+speech = "whisper"
+brain = "ollama_local"
+motor = "direct"
+verify = "os"
+
+[profiles.whisper]
+adapter = "openai-transcribe"
+model = "whisper-1"
+endpoint = "http://127.0.0.1:8178/v1"
+
+[profiles.ollama_local]
+adapter = "ollama"
+model = "qwen3:1.7b"
+endpoint = "http://127.0.0.1:11434"
+
+[profiles.live]
+adapter = "gemini-live"
+model = "gemini-4-live"
+api_key_env = "GEMINI_API_KEY"
+
+[profiles.fast]
+adapter = "deepseek-chat"
+model = "deepseek-chat"
+thinking = false
+api_key_env = "DEEPSEEK_API_KEY"
+"""
+
+
+def has_key(var_name: str) -> bool:
+    if os.environ.get(var_name, "").strip():
+        return True
+    try:
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("#") or "=" not in line:
+                continue
+            line = line.removeprefix("export ").strip()
+            k, v = line.split("=", 1)
+            if k.strip() == var_name and v.strip().strip('"').strip("'"):
+                return True
+    except FileNotFoundError:
+        pass
+    return False
+
+
+def current_mode(text: str) -> str:
+    m_speech = re.search(r'^speech\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    m_brain = re.search(r'^brain\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    speech = m_speech.group(1) if m_speech else "disabled"
+    brain = m_brain.group(1) if m_brain else "disabled"
+    for mode, (s, b, _label) in MODES.items():
+        if speech == s and brain == b:
+            return mode
+    return f"custom ({speech}/{brain})"
+
+
+def set_mode(text: str, speech: str, brain: str) -> str:
+    text = re.sub(r'^speech\s*=\s*"[^"]*"', f'speech = "{speech}"', text, count=1, flags=re.MULTILINE)
+    text = re.sub(r'^brain\s*=\s*"[^"]*"', f'brain = "{brain}"', text, count=1, flags=re.MULTILINE)
+    return text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="oxygen-voice-mode",
+        description="Switch Oxygen voice mode between offline, live, and deepseek.",
+    )
+    parser.add_argument(
+        "mode",
+        nargs="?",
+        default="status",
+        choices=["status", "offline", "live", "deepseek"],
+    )
+    args = parser.parse_args()
+
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if not CONFIG_FILE.exists():
+        CONFIG_FILE.write_text(DEFAULT_CONFIG, encoding="utf-8")
+
+    text = CONFIG_FILE.read_text(encoding="utf-8")
+    if args.mode == "status":
+        print(current_mode(text))
+        return 0
+
+    if args.mode == "live" and not has_key("GEMINI_API_KEY"):
+        print(
+            "GEMINI_API_KEY is not set in your environment or ~/.config/oxygen/env.\n"
+            "Add it safely with:\n"
+            "  read -rs -p 'GEMINI_API_KEY: ' k && echo && printf 'GEMINI_API_KEY=%s\\n' \"$k\" >> ~/.config/oxygen/env && chmod 600 ~/.config/oxygen/env",
+            file=sys.stderr,
+        )
+        return 1
+
+    if args.mode == "deepseek" and not has_key("DEEPSEEK_API_KEY"):
+        print(
+            "DEEPSEEK_API_KEY is not set in your environment or ~/.config/oxygen/env.\n"
+            "Add it safely with:\n"
+            "  read -rs -p 'DEEPSEEK_API_KEY: ' k && echo && printf 'DEEPSEEK_API_KEY=%s\\n' \"$k\" >> ~/.config/oxygen/env && chmod 600 ~/.config/oxygen/env",
+            file=sys.stderr,
+        )
+        return 1
+
+    speech, brain, label = MODES[args.mode]
+    updated = set_mode(text, speech, brain)
+    tmp = CONFIG_FILE.with_suffix(".toml.tmp")
+    tmp.write_text(updated, encoding="utf-8")
+    os.replace(tmp, CONFIG_FILE)
+    print(f"{args.mode}: {label}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

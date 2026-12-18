@@ -1,8 +1,10 @@
 import Cocoa
 import Carbon
+import AVFoundation
+import Speech
 import UserNotifications
 
-// MARK: - Hotkey Configuration
+// MARK: - Hotkey & HUD Configuration
 
 struct HotkeyConfig: Codable {
     var modifiers: [String]
@@ -78,11 +80,259 @@ struct HUDPosition: Codable {
 
 struct HUDPrefs: Codable {
     var visible: Bool
+    var wakeWordEnabled: Bool?
 }
 
 struct ToggleResult: Decodable {
     let state: String
     let stopped: Int?
+}
+
+// MARK: - On-Device Wake Word Listener ("Hey Oxygen ...")
+
+enum WakeCommand: String {
+    case on
+    case start
+    case off
+}
+
+enum WakeState {
+    case disabled
+    case listening
+    case pausedForSession
+    case permissionDenied(String)
+    case unavailable(String)
+}
+
+final class WakeWordListener {
+    private let audioEngine = AVAudioEngine()
+    private let recognizer: SFSpeechRecognizer? =
+        SFSpeechRecognizer(locale: Locale(identifier: "en-US")) ?? SFSpeechRecognizer()
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var restartWorkItem: DispatchWorkItem?
+    private var isTapInstalled = false
+    private var isDesiredRunning = false
+    private var isPausedForSession = false
+    private var lastCommandTime: Date = .distantPast
+    private var lastTranscriptSeen = ""
+
+    var onCommand: ((WakeCommand) -> Void)?
+    var onStateChange: ((WakeState) -> Void)?
+
+    private(set) var currentState: WakeState = .disabled {
+        didSet {
+            let state = currentState
+            DispatchQueue.main.async { [weak self] in
+                self?.onStateChange?(state)
+            }
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        isDesiredRunning = enabled
+        if !enabled {
+            stopEngineAndTask()
+            currentState = .disabled
+            return
+        }
+        if isPausedForSession {
+            stopEngineAndTask()
+            currentState = .pausedForSession
+            return
+        }
+        requestPermissionsAndStart()
+    }
+
+    func setPausedForSession(_ paused: Bool) {
+        guard isPausedForSession != paused else { return }
+        isPausedForSession = paused
+        if !isDesiredRunning { return }
+        if paused {
+            stopEngineAndTask()
+            currentState = .pausedForSession
+        } else {
+            requestPermissionsAndStart()
+        }
+    }
+
+    func stopAll() {
+        isDesiredRunning = false
+        stopEngineAndTask()
+    }
+
+    private func requestPermissionsAndStart() {
+        guard let recognizer = recognizer, recognizer.isAvailable else {
+            currentState = .unavailable("Speech recognizer unavailable")
+            return
+        }
+
+        let startIfReady = { [weak self] in
+            guard let self = self, self.isDesiredRunning, !self.isPausedForSession else { return }
+            self.startRecognitionSession()
+        }
+
+        SFSpeechRecognizer.requestAuthorization { [weak self] speechStatus in
+            guard let self = self else { return }
+            guard speechStatus == .authorized else {
+                self.currentState = .permissionDenied("Speech Recognition permission required")
+                return
+            }
+
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized:
+                DispatchQueue.main.async(execute: startIfReady)
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    if granted {
+                        DispatchQueue.main.async(execute: startIfReady)
+                    } else {
+                        self.currentState = .permissionDenied("Microphone permission required")
+                    }
+                }
+            default:
+                self.currentState = .permissionDenied("Microphone permission required")
+            }
+        }
+    }
+
+    private func startRecognitionSession() {
+        stopEngineAndTask()
+        guard isDesiredRunning, !isPausedForSession, let recognizer = recognizer, recognizer.isAvailable else {
+            return
+        }
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+        request.contextualStrings = [
+            "Oxygen", "Hey Oxygen", "Oxygen on", "Oxygen off", "Oxygen start", "Oxygen stop",
+        ]
+        recognitionRequest = request
+        lastTranscriptSeen = ""
+
+        let inputNode = audioEngine.inputNode
+        let format = inputNode.outputFormat(forBus: 0)
+        guard format.channelCount > 0, format.sampleRate > 0 else {
+            currentState = .unavailable("No microphone input available")
+            return
+        }
+
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            self?.recognitionRequest?.append(buffer)
+        }
+        isTapInstalled = true
+
+        audioEngine.prepare()
+        do {
+            try audioEngine.start()
+        } catch {
+            stopEngineAndTask()
+            currentState = .unavailable("Audio engine failed to start")
+            return
+        }
+
+        currentState = .listening
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self = self else { return }
+            if let result = result {
+                let text = result.bestTranscription.formattedString
+                self.handleTranscript(text)
+            }
+            if error != nil || (result?.isFinal == true) {
+                if self.isDesiredRunning && !self.isPausedForSession {
+                    self.scheduleRestart(after: 0.4)
+                }
+            }
+        }
+
+        // Apple speech recognition tasks expire around 60s; recycle cleanly before timeout.
+        scheduleRestart(after: 52.0)
+    }
+
+    private func scheduleRestart(after seconds: TimeInterval) {
+        restartWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self, self.isDesiredRunning, !self.isPausedForSession else { return }
+            self.startRecognitionSession()
+        }
+        restartWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    private func stopEngineAndTask() {
+        restartWorkItem?.cancel()
+        restartWorkItem = nil
+
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+
+        recognitionTask?.cancel()
+        recognitionTask = nil
+
+        if isTapInstalled {
+            audioEngine.inputNode.removeTap(onBus: 0)
+            isTapInstalled = false
+        }
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
+    }
+
+    private func handleTranscript(_ raw: String) {
+        let lower = raw
+            .lowercased()
+            .replacingOccurrences(of: "[^a-z0-9 ]", with: " ", options: .regularExpression)
+            .split(separator: " ")
+            .joined(separator: " ")
+        guard lower != lastTranscriptSeen, !lower.isEmpty else { return }
+        lastTranscriptSeen = lower
+
+        // Look at only the trailing window so old words do not re-trigger commands.
+        let words = lower.split(separator: " ").suffix(6).map(String.init)
+        let tail = words.joined(separator: " ")
+
+        let hasWakeWord = words.contains("oxygen")
+        guard hasWakeWord else { return }
+
+        guard Date().timeIntervalSince(lastCommandTime) >= 2.0 else { return }
+
+        let matched: WakeCommand?
+        if tail.contains("oxygen off")
+            || tail.contains("oxygen turn off")
+            || tail.contains("oxygen stop")
+            || tail.contains("oxygen disable")
+            || tail.contains("oxygen pause")
+        {
+            matched = .off
+        } else if tail.contains("oxygen start")
+            || tail.contains("oxygen launch")
+            || tail.contains("oxygen wake up")
+            || tail.contains("oxygen run")
+        {
+            matched = .start
+        } else if tail.contains("oxygen on")
+            || tail.contains("oxygen turn on")
+            || tail.contains("oxygen enable")
+        {
+            matched = .on
+        } else {
+            matched = nil
+        }
+
+        if let cmd = matched {
+            lastCommandTime = Date()
+            DispatchQueue.main.async { [weak self] in
+                self?.onCommand?(cmd)
+            }
+            if isDesiredRunning && !isPausedForSession {
+                scheduleRestart(after: 0.25)
+            }
+        }
+    }
 }
 
 // MARK: - Non-activating Draggable HUD Components
@@ -196,6 +446,71 @@ final class HUDPillButton: NSButton {
     }
 }
 
+final class HUDIconButton: NSButton {
+    private var trackingAreaRef: NSTrackingArea?
+    private var isHovered = false
+    private var bgColor: NSColor = .clear
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    init(target: AnyObject?, action: Selector) {
+        super.init(frame: .zero)
+        self.target = target
+        self.action = action
+        self.isBordered = false
+        self.bezelStyle = .regularSquare
+        self.setButtonType(.momentaryChange)
+        self.wantsLayer = true
+        self.layer?.cornerRadius = 12
+        self.layer?.masksToBounds = true
+        self.imagePosition = .imageOnly
+        self.refusesFirstResponder = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    func setIcon(symbol: String, tint: NSColor, background: NSColor, tooltip: String) {
+        bgColor = background
+        layer?.backgroundColor = background.cgColor
+        toolTip = tooltip
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
+            let styled = img.withSymbolConfiguration(cfg) ?? img
+            styled.isTemplate = false
+            image = styled
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        layer?.backgroundColor = bgColor.blended(withFraction: 0.14, of: .white)?.cgColor ?? bgColor.cgColor
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        layer?.backgroundColor = bgColor.cgColor
+    }
+}
+
 final class DragGripView: NSView {
     override var mouseDownCanMoveWindow: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -224,10 +539,12 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
     private let onButton: HUDPillButton
     private let startButton: HUDPillButton
     private let offButton: HUDPillButton
+    private let micButton: HUDIconButton
 
     var onSelectOn: (() -> Void)?
     var onSelectStart: (() -> Void)?
     var onSelectOff: (() -> Void)?
+    var onToggleWakeWord: (() -> Void)?
     var contextMenuProvider: (() -> NSMenu)? {
         didSet { effectView.contextMenuProvider = contextMenuProvider }
     }
@@ -237,7 +554,7 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
     init(positionFile: URL) {
         self.positionFile = positionFile
 
-        let width: CGFloat = 290
+        let width: CGFloat = 324
         let height: CGFloat = 42
 
         panel = FloatingHUDPanel(
@@ -287,10 +604,12 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
         onButton = HUDPillButton(title: "ON", target: nil, action: #selector(handleOnClick))
         startButton = HUDPillButton(title: "START", target: nil, action: #selector(handleStartClick))
         offButton = HUDPillButton(title: "OFF", target: nil, action: #selector(handleOffClick))
+        micButton = HUDIconButton(target: nil, action: #selector(handleMicClick))
 
         onButton.frame = NSRect(x: 116, y: 9, width: 46, height: 24)
         startButton.frame = NSRect(x: 167, y: 9, width: 62, height: 24)
         offButton.frame = NSRect(x: 234, y: 9, width: 46, height: 24)
+        micButton.frame = NSRect(x: 286, y: 9, width: 28, height: 24)
 
         onButton.toolTip = "Enable Oxygen MCP access"
         startButton.toolTip = "Turn ON & launch interactive Oxygen session"
@@ -299,6 +618,7 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
         effectView.addSubview(onButton)
         effectView.addSubview(startButton)
         effectView.addSubview(offButton)
+        effectView.addSubview(micButton)
 
         panel.contentView = effectView
 
@@ -307,6 +627,7 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
         onButton.target = self
         startButton.target = self
         offButton.target = self
+        micButton.target = self
         panel.delegate = self
 
         restoreOrDefaultPosition()
@@ -315,6 +636,7 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
     @objc private func handleOnClick() { onSelectOn?() }
     @objc private func handleStartClick() { onSelectStart?() }
     @objc private func handleOffClick() { onSelectOff?() }
+    @objc private func handleMicClick() { onToggleWakeWord?() }
 
     func show() {
         ensureOnScreen()
@@ -325,7 +647,7 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
         panel.orderOut(nil)
     }
 
-    func update(isOn: Bool, sessionRunning: Bool, hotkeyText: String) {
+    func update(isOn: Bool, sessionRunning: Bool, wakeState: WakeState, hotkeyText: String) {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
 
@@ -347,6 +669,44 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
                 self.startButton.title = "START"
                 self.startButton.setVisualState(activeFill: nil)
                 self.offButton.setVisualState(activeFill: nil)
+            }
+
+            switch wakeState {
+            case .listening:
+                self.micButton.setIcon(
+                    symbol: "mic.fill",
+                    tint: .systemTeal,
+                    background: NSColor.systemTeal.withAlphaComponent(0.22),
+                    tooltip: "Wake word ON — say \"Hey Oxygen on / start / off\" (click to mute)"
+                )
+            case .pausedForSession:
+                self.micButton.setIcon(
+                    symbol: "waveform",
+                    tint: .systemBlue,
+                    background: NSColor.systemBlue.withAlphaComponent(0.22),
+                    tooltip: "Wake word paused while oxygen run owns the microphone"
+                )
+            case .permissionDenied(let reason):
+                self.micButton.setIcon(
+                    symbol: "mic.slash.fill",
+                    tint: .systemOrange,
+                    background: NSColor.systemOrange.withAlphaComponent(0.2),
+                    tooltip: "\(reason) — click to retry"
+                )
+            case .unavailable(let reason):
+                self.micButton.setIcon(
+                    symbol: "mic.slash",
+                    tint: .secondaryLabelColor,
+                    background: NSColor.labelColor.withAlphaComponent(0.06),
+                    tooltip: "\(reason) — click to retry"
+                )
+            case .disabled:
+                self.micButton.setIcon(
+                    symbol: "mic.slash",
+                    tint: .secondaryLabelColor,
+                    background: NSColor.labelColor.withAlphaComponent(0.06),
+                    tooltip: "Enable on-device wake word (\"Hey Oxygen on / start / off\")"
+                )
             }
 
             self.titleLabel.toolTip = "Drag anywhere on pill to move • Hotkey: \(hotkeyText)"
@@ -584,15 +944,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hudPrefsFile: URL { configDir.appendingPathComponent("hud_prefs.json") }
     private var startCommandFile: URL { configDir.appendingPathComponent("start-session.command") }
     private var toggleBin: URL { homeDir.appendingPathComponent(".local/bin/oxygen-toggle") }
+    private var voiceModeBin: URL { homeDir.appendingPathComponent(".local/bin/oxygen-voice-mode") }
 
     private var statusItem: NSStatusItem!
     private var statusMenuItem: NSMenuItem!
     private var toggleMenuItem: NSMenuItem!
+    private var wakeMenuItem: NSMenuItem!
     private var hudToggleMenuItem: NSMenuItem!
     private var hotkeyMenuItem: NSMenuItem!
+    private var voiceModeItems: [String: NSMenuItem] = [:]
 
     private var floatingHUD: FloatingHUDController!
     private var toast = HUDToastController()
+    private let wakeListener = WakeWordListener()
 
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
@@ -600,6 +964,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isOn: Bool = true
     private var sessionRunning: Bool = false
     private var hudVisible: Bool = true
+    private var wakeWordEnabled: Bool = false
+    private var currentVoiceMode: String = "offline"
     private var isBusy: Bool = false
     private var pollTimer: Timer?
     private let workQueue = DispatchQueue(label: "com.oxygen.hud.work", qos: .userInitiated)
@@ -625,9 +991,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         ensureDefaultConfigFiles()
         isOn = readStateFromDisk()
-        hudVisible = readHUDVisiblePref()
+        let prefs = readHUDPrefs()
+        hudVisible = prefs.visible
+        wakeWordEnabled = prefs.wakeWordEnabled ?? false
+        currentVoiceMode = readVoiceMode()
 
         setupFloatingHUD()
+        setupWakeListener()
         setupMenuBar()
         installCarbonEventHandler()
         loadAndRegisterHotKey()
@@ -639,12 +1009,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.floatingHUD.show()
             }
         }
+        if wakeWordEnabled {
+            wakeListener.setEnabled(true)
+        }
         startSessionPollTimer()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         pollTimer?.invalidate()
         pollTimer = nil
+        wakeListener.stopAll()
         if let ref = hotKeyRef {
             UnregisterEventHotKey(ref)
             hotKeyRef = nil
@@ -689,17 +1063,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return !["off", "0", "false", "disabled"].contains(val)
     }
 
-    private func readHUDVisiblePref() -> Bool {
+    private func readHUDPrefs() -> HUDPrefs {
         guard let data = try? Data(contentsOf: hudPrefsFile),
               let prefs = try? JSONDecoder().decode(HUDPrefs.self, from: data) else {
-            return true
+            return HUDPrefs(visible: true, wakeWordEnabled: false)
         }
-        return prefs.visible
+        return prefs
     }
 
-    private func saveHUDVisiblePref(_ visible: Bool) {
-        if let data = try? JSONEncoder().encode(HUDPrefs(visible: visible)) {
+    private func saveHUDPrefs() {
+        let prefs = HUDPrefs(visible: hudVisible, wakeWordEnabled: wakeWordEnabled)
+        if let data = try? JSONEncoder().encode(prefs) {
             try? data.write(to: hudPrefsFile, options: .atomic)
+        }
+    }
+
+    private func readVoiceMode() -> String {
+        guard FileManager.default.isExecutableFile(atPath: voiceModeBin.path) else {
+            return "offline"
+        }
+        let proc = Process()
+        proc.executableURL = voiceModeBin
+        proc.arguments = ["status"]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            let out = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return out.isEmpty ? "offline" : out
+        } catch {
+            return "offline"
         }
     }
 
@@ -726,9 +1123,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 DispatchQueue.main.async {
                     if running != self.sessionRunning {
                         self.sessionRunning = running
+                        self.wakeListener.setPausedForSession(running)
                         self.refreshUI()
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: - Wake Word Setup
+
+    private func setupWakeListener() {
+        wakeListener.onStateChange = { [weak self] _ in
+            self?.refreshUI()
+        }
+        wakeListener.onCommand = { [weak self] cmd in
+            guard let self = self else { return }
+            switch cmd {
+            case .on:
+                self.performAction("on", source: "Voice")
+            case .start:
+                self.startInteractiveSession()
+            case .off:
+                self.performAction("off", source: "Voice")
             }
         }
     }
@@ -746,8 +1163,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         floatingHUD.onSelectOff = { [weak self] in
             self?.performAction("off")
         }
+        floatingHUD.onToggleWakeWord = { [weak self] in
+            self?.toggleWakeWord()
+        }
         floatingHUD.contextMenuProvider = { [weak self] in
             let menu = NSMenu()
+            let wakeItem = NSMenuItem(
+                title: self?.wakeWordEnabled == true ? "Disable \"Hey Oxygen\" Wake Word" : "Enable \"Hey Oxygen\" Wake Word",
+                action: #selector(AppDelegate.toggleWakeWord),
+                keyEquivalent: ""
+            )
+            wakeItem.target = self
+            menu.addItem(wakeItem)
+
             let resetItem = NSMenuItem(title: "Reset HUD Position", action: #selector(AppDelegate.resetHUDPosition), keyEquivalent: "")
             resetItem.target = self
             menu.addItem(resetItem)
@@ -790,6 +1218,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        wakeMenuItem = NSMenuItem(title: "Voice Wake Word (\"Hey Oxygen\")", action: #selector(toggleWakeWord), keyEquivalent: "")
+        wakeMenuItem.target = self
+        menu.addItem(wakeMenuItem)
+
+        let voiceModeMenu = NSMenu()
+        let modeSpecs: [(String, String)] = [
+            ("offline", "Offline (Local Whisper + Ollama)"),
+            ("live", "Gemini Live (Real-time Voice + Screen)"),
+            ("deepseek", "Hybrid (Local Whisper + DeepSeek)"),
+        ]
+        for (id, label) in modeSpecs {
+            let item = NSMenuItem(title: label, action: #selector(selectVoiceMode(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            voiceModeItems[id] = item
+            voiceModeMenu.addItem(item)
+        }
+        let voiceModeRoot = NSMenuItem(title: "Voice Mode", action: nil, keyEquivalent: "")
+        voiceModeRoot.submenu = voiceModeMenu
+        menu.addItem(voiceModeRoot)
+
+        menu.addItem(.separator())
+
         hudToggleMenuItem = NSMenuItem(title: "Show Floating HUD", action: #selector(toggleHUDVisibility), keyEquivalent: "")
         hudToggleMenuItem.target = self
         menu.addItem(hudToggleMenuItem)
@@ -824,6 +1275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         isOn = readStateFromDisk()
+        currentVoiceMode = readVoiceMode()
         refreshUI()
     }
 
@@ -857,10 +1309,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         toggleMenuItem.title = isOn ? "Turn Oxygen OFF (\(hotkeyText))" : "Turn Oxygen ON (\(hotkeyText))"
+        wakeMenuItem.state = wakeWordEnabled ? .on : .off
         hudToggleMenuItem.state = hudVisible ? .on : .off
         hotkeyMenuItem.title = "Global Hotkey: \(hotkeyText)"
 
-        floatingHUD.update(isOn: isOn, sessionRunning: sessionRunning, hotkeyText: hotkeyText)
+        for (id, item) in voiceModeItems {
+            item.state = (id == currentVoiceMode) ? .on : .off
+        }
+
+        floatingHUD.update(
+            isOn: isOn,
+            sessionRunning: sessionRunning,
+            wakeState: wakeListener.currentState,
+            hotkeyText: hotkeyText
+        )
     }
 
     // MARK: - Carbon Global Hotkey
@@ -940,6 +1402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             isOn = diskState
             if !diskState {
                 sessionRunning = false
+                wakeListener.setPausedForSession(false)
             }
             refreshUI()
         }
@@ -947,7 +1410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func showHUDFromExternal() {
         hudVisible = true
-        saveHUDVisiblePref(true)
+        saveHUDPrefs()
         floatingHUD.show()
         refreshUI()
     }
@@ -986,9 +1449,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startInteractiveSession()
     }
 
+    @objc func toggleWakeWord() {
+        wakeWordEnabled.toggle()
+        saveHUDPrefs()
+        wakeListener.setEnabled(wakeWordEnabled)
+        refreshUI()
+        postSystemNotification(
+            title: wakeWordEnabled ? "Wake Word Enabled" : "Wake Word Disabled",
+            subtitle: wakeWordEnabled
+                ? "Say \"Hey Oxygen on\", \"Hey Oxygen start\", or \"Hey Oxygen off\""
+                : "Microphone released"
+        )
+    }
+
+    @objc private func selectVoiceMode(_ sender: NSMenuItem) {
+        guard let mode = sender.representedObject as? String else { return }
+        workQueue.async { [weak self] in
+            guard let self = self else { return }
+            let proc = Process()
+            proc.executableURL = self.voiceModeBin
+            proc.arguments = [mode]
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = errPipe
+
+            do {
+                try proc.run()
+                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                let ok = proc.terminationStatus == 0
+                let msg = String(data: ok ? outData : errData, encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                DispatchQueue.main.async {
+                    if ok {
+                        self.currentVoiceMode = mode
+                        self.refreshUI()
+                        self.postSystemNotification(title: "Voice Mode Updated", subtitle: msg.isEmpty ? mode : msg)
+                    } else {
+                        let firstLine = msg.components(separatedBy: "\n").first ?? "Mode switch failed"
+                        self.postSystemNotification(title: "Voice Mode Unavailable", subtitle: firstLine)
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.postSystemNotification(title: "Voice Mode Error", subtitle: error.localizedDescription)
+                }
+            }
+        }
+    }
+
     @objc func toggleHUDVisibility() {
         hudVisible.toggle()
-        saveHUDVisiblePref(hudVisible)
+        saveHUDPrefs()
         if hudVisible {
             floatingHUD.show()
         } else {
@@ -1001,7 +1515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         floatingHUD.resetPosition()
         if !hudVisible {
             hudVisible = true
-            saveHUDVisiblePref(true)
+            saveHUDPrefs()
             floatingHUD.show()
         }
         refreshUI()
@@ -1039,6 +1553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 self.isOn = true
                 self.isBusy = false
+                self.wakeListener.setPausedForSession(true)
                 if !alreadyRunning {
                     NSWorkspace.shared.open(self.startCommandFile)
                 } else {
@@ -1053,7 +1568,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 self.postSystemNotification(
                     title: "Oxygen Started",
-                    subtitle: alreadyRunning ? "Interactive session already running" : "Launched oxygen run in Terminal"
+                    subtitle: alreadyRunning
+                        ? "Interactive session already running"
+                        : "Launched oxygen run (\(self.currentVoiceMode) voice)"
                 )
             }
         }
@@ -1080,7 +1597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (readStateFromDisk(), 0)
     }
 
-    private func performAction(_ action: String) {
+    private func performAction(_ action: String, source: String? = nil) {
         guard !isBusy else { return }
         isBusy = true
 
@@ -1089,19 +1606,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let (newOn, stoppedCount) = self.runToggleCLI(action)
             let running = newOn ? self.checkInteractiveSessionRunning() : false
 
+            let prefix = source.map { "\($0): " } ?? ""
             let subtitle: String
             if newOn {
-                subtitle = "MCP access enabled"
+                subtitle = "\(prefix)MCP access enabled"
             } else if stoppedCount > 0 {
                 let noun = stoppedCount == 1 ? "process" : "processes"
-                subtitle = "MCP disabled • \(stoppedCount) \(noun) stopped"
+                subtitle = "\(prefix)MCP disabled • \(stoppedCount) \(noun) stopped"
             } else {
-                subtitle = "MCP access disabled"
+                subtitle = "\(prefix)MCP access disabled"
             }
 
             DispatchQueue.main.async {
                 self.isOn = newOn
                 self.sessionRunning = running
+                self.wakeListener.setPausedForSession(running)
                 self.isBusy = false
                 self.refreshUI()
                 if self.hudVisible {

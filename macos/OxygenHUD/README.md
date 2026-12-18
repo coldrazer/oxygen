@@ -1,11 +1,13 @@
 # Oxygen HUD (macOS)
 
-A lightweight, native Swift menu bar companion and **moveable floating HUD** for Oxygen:
+A lightweight, native Swift menu bar companion, **moveable floating HUD**, and **on-device voice wake-word controller** for Oxygen:
 
-- **Moveable frosted-glass pill (`290 × 42 pt`)** with three controls:
+- **Moveable frosted-glass pill (`324 × 42 pt`)** with four controls:
   - **`ON`** — Enables Oxygen MCP access (`oxygen-toggle on`).
   - **`START`** (turns blue **`LIVE`** while a session is active) — Ensures Oxygen is ON and launches `oxygen run` via `~/.config/oxygen/start-session.command` (automatically loading `~/.config/oxygen/env` and `~/.config/oxygen/config.toml` if present).
   - **`OFF`** — Disables Oxygen MCP access and immediately stops any active `oxygen` processes (`SIGTERM`, then `SIGKILL` if needed).
+  - **Mic icon (`🎤`)** — Toggles local on-device **"Hey Oxygen"** wake-word listening via Apple `SFSpeechRecognizer` (`requiresOnDeviceRecognition = true`). Supported commands: `"Oxygen on"`, `"Oxygen start"` / `"Oxygen launch"`, and `"Oxygen off"` / `"Oxygen stop"`. Automatically pauses while `oxygen run` owns the microphone.
+- **Voice Mode switcher (`oxygen-voice-mode`)**: Switch between **Offline (local `whisper.cpp` + Ollama)**, **Gemini Live (two-way real-time voice + screen)**, and **Hybrid (local Whisper + DeepSeek)** from the menu bar icon or CLI.
 - **Drag anywhere** outside the buttons to reposition across any display; position is saved to `~/.config/oxygen/hud_position.json`.
 - **Non-activating & always accessible**: Floats above windows at `.statusBar` level across all Spaces and full-screen apps without stealing focus.
 - **Global Carbon hotkey** (default **`⌃⌥D`**, no Accessibility permission required): Edit `~/.config/oxygen/hotkey.json` and choose **Reload Hotkey Config** from the menu bar icon.
@@ -21,18 +23,18 @@ sh macos/OxygenHUD/install.sh
 ## CLI Usage
 
 ```sh
-oxygen hud            # Launch/show the floating HUD
-oxygen hud on         # Enable Oxygen MCP
-oxygen hud off        # Disable Oxygen MCP and stop active processes
-oxygen hud toggle     # Toggle ON/OFF
-oxygen hud status     # Print current state (on/off)
+oxygen hud                          # Launch/show the floating HUD
+oxygen hud on | off | toggle        # Enable/disable Oxygen MCP
+oxygen hud status                   # Print current state (on/off)
+oxygen-voice-mode status            # Show active voice mode
+oxygen-voice-mode offline           # Local whisper.cpp + Ollama (free & offline)
+oxygen-voice-mode live              # Gemini Live (requires GEMINI_API_KEY)
+oxygen-voice-mode deepseek          # Local Whisper STT + DeepSeek (requires DEEPSEEK_API_KEY)
 ```
 
-Or use the standalone helper directly:
+## Local Whisper Server Template
 
-```sh
-oxygen-toggle [toggle|on|off|status] [--notify] [--json]
-```
+See `com.oxygen.whisper.plist.template` to run `whisper.cpp`'s `whisper-server` on `http://127.0.0.1:8178/v1/audio/transcriptions` at login.
 
 ## MCP Gate Configuration
 

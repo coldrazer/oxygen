@@ -18,9 +18,10 @@ UID_NUM=$(id -u)
 mkdir -p "$BIN_DIR" "$HOME/Applications" "$CONFIG_DIR" "$LAUNCH_AGENTS_DIR"
 chmod 700 "$CONFIG_DIR"
 
-# Install CLI toggle and live MCP stdio gate
+# Install CLI toggle, voice mode switcher, and live MCP stdio gate
 install -m 755 "$SCRIPT_DIR/oxygen-mcp-gate" "$BIN_DIR/oxygen-mcp-gate"
 install -m 755 "$SCRIPT_DIR/oxygen-toggle" "$BIN_DIR/oxygen-toggle"
+install -m 755 "$SCRIPT_DIR/oxygen-voice-mode" "$BIN_DIR/oxygen-voice-mode"
 
 # Initialize default config files without overwriting user choices
 if [ ! -f "$CONFIG_DIR/mcp.state" ]; then
@@ -30,7 +31,7 @@ if [ ! -f "$CONFIG_DIR/hotkey.json" ]; then
   printf '{\n  "key": "d",\n  "modifiers": [\n    "control",\n    "option"\n  ]\n}\n' > "$CONFIG_DIR/hotkey.json"
 fi
 if [ ! -f "$CONFIG_DIR/hud_prefs.json" ]; then
-  printf '{"visible":true}\n' > "$CONFIG_DIR/hud_prefs.json"
+  printf '{"visible":true,"wakeWordEnabled":false}\n' > "$CONFIG_DIR/hud_prefs.json"
 fi
 
 # Generate interactive session launcher
@@ -42,7 +43,7 @@ STAGE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/oxygen-hud.XXXXXXXX")
 trap 'rm -rf "$STAGE_DIR"' 0
 mkdir -p "$STAGE_DIR/OxygenHUD.app/Contents/MacOS"
 cp "$SCRIPT_DIR/Info.plist" "$STAGE_DIR/OxygenHUD.app/Contents/Info.plist"
-swiftc -O -framework Cocoa -framework Carbon -framework UserNotifications \
+swiftc -O -framework Cocoa -framework Carbon -framework AVFoundation -framework Speech -framework UserNotifications \
   "$SCRIPT_DIR/OxygenHUD.swift" \
   -o "$STAGE_DIR/OxygenHUD.app/Contents/MacOS/OxygenHUD"
 codesign --force --deep --sign - "$STAGE_DIR/OxygenHUD.app"
@@ -54,8 +55,9 @@ cp -R "$STAGE_DIR/OxygenHUD.app" "$APP_DIR"
 HUD_BIN="$APP_DIR/Contents/MacOS/OxygenHUD"
 sed "s|__OXYGEN_HUD_BIN__|$HUD_BIN|g" "$SCRIPT_DIR/com.oxygen.hud.plist.template" > "$PLIST_PATH"
 launchctl bootout "gui/$UID_NUM/com.oxygen.hud" 2>/dev/null || true
+sleep 0.5
 launchctl bootstrap "gui/$UID_NUM" "$PLIST_PATH"
 
 echo "Installed OxygenHUD.app at $APP_DIR"
-echo "Installed helpers: $BIN_DIR/oxygen-toggle, $BIN_DIR/oxygen-mcp-gate"
+echo "Installed helpers: $BIN_DIR/oxygen-toggle, $BIN_DIR/oxygen-mcp-gate, $BIN_DIR/oxygen-voice-mode"
 echo "Global hotkey: Control+Option+D (edit $CONFIG_DIR/hotkey.json to customize)"

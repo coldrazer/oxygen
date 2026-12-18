@@ -17,14 +17,18 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Oxygen listens on-device for wake commands like "Hey Oxygen on", "Hey Oxygen start", and "Hey Oxygen off".</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Oxygen uses on-device speech recognition to detect local HUD voice commands without sending audio to the cloud.</string>
 </dict>
 </plist>

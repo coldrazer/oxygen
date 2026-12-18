@@ -42,7 +42,8 @@ Oxygen compiles to a single lightweight native Rust binary (**~14 MB** on Apple 
 
 | Capability | What Oxygen delivers |
 | :--- | :--- |
-| **Moveable Floating HUD** | Compact `290 × 42 pt` frosted-glass pill (`ON` / `START` / `OFF`). Drag anywhere across displays, floats above full-screen apps, never steals focus, saves coordinates across logins. |
+| **Moveable Floating HUD** | Compact `324 × 42 pt` frosted-glass pill (`ON` / `START` / `OFF` / `🎤`). Drag anywhere across displays, floats above full-screen apps, never steals focus, saves coordinates across logins. |
+| **Voice & Wake Word** | On-device **"Hey Oxygen"** wake word (`"Oxygen on"`, `"Oxygen start"`, `"Oxygen off"`) via Apple `SFSpeechRecognizer`, plus `oxygen-voice-mode` switching between **Offline (`whisper.cpp` + Ollama)**, **Gemini Live**, and **Hybrid (Whisper + DeepSeek)**. |
 | **Global Hotkey (`⌃⌥D`)** | Native Carbon `RegisterEventHotKey` toggle — no Accessibility permission required. Fully customizable in `~/.config/oxygen/hotkey.json`. |
 | **Live Stdio MCP Gate** | `oxygen-mcp-gate` cuts off tool calls immediately when OFF (even in already-open agent sessions) without hanging the host, and lazily respawns `oxygen mcp` when turned back ON. |
 | **Any-Model Routing** | Run free & offline with local `Ollama` + Whisper, pay-as-you-go with `DeepSeek`, real-time voice + screen with `Gemini Live`, or any OpenAI-compatible endpoint. |
@@ -57,6 +58,8 @@ Oxygen compiles to a single lightweight native Rust binary (**~14 MB** on Apple 
 - **`ON` (green):** Enables Oxygen MCP access (`~/.config/oxygen/mcp.state` → `on` and updates Antigravity via `agy mcp enable oxygen`).
 - **`START` → `LIVE` (blue):** Turns Oxygen ON and launches `oxygen run` in Terminal (automatically sourcing `~/.config/oxygen/env` and `~/.config/oxygen/config.toml` if present).
 - **`OFF` (red):** Disables Oxygen MCP access and immediately terminates active `oxygen` processes (`SIGTERM`, then `SIGKILL` if needed).
+- **Mic icon (`🎤`):** Toggles local on-device **"Hey Oxygen"** wake-word listening (say `"Oxygen on"`, `"Oxygen start"`, or `"Oxygen off"`). Automatically pauses whenever `oxygen run` owns the microphone.
+- **Voice mode switcher:** Switch between **Offline (`whisper.cpp` + Ollama)**, **Gemini Live**, and **Hybrid (Whisper + DeepSeek)** from the menu bar icon or `oxygen-voice-mode offline | live | deepseek | status`.
 - **Synced everywhere:** Floating pill, menu bar power icon, global hotkey (`⌃⌥D`), and `oxygen hud` / `oxygen-toggle` CLI stay synced in real time via Darwin notifications.
 - **Show / Hide / Reset:** Right-click the floating pill or click the menu bar power icon.
 

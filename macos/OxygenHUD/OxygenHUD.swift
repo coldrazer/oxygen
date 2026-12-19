@@ -738,7 +738,7 @@ final class FloatingHUDController: NSObject, NSWindowDelegate {
             return NSPoint(x: 100, y: 100)
         }
         let size = panel.frame.size
-        let x = visible.midX - size.width / 2.0
+        let x = visible.maxX - size.width - 20.0
         let y = visible.maxY - size.height - 24.0
         return NSPoint(x: round(x), y: round(y))
     }

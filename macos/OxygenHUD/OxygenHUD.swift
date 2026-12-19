@@ -94,6 +94,7 @@ enum WakeCommand: String {
     case on
     case start
     case off
+    case shutdown
 }
 
 enum WakeState {
@@ -301,7 +302,14 @@ final class WakeWordListener {
         guard Date().timeIntervalSince(lastCommandTime) >= 2.0 else { return }
 
         let matched: WakeCommand?
-        if tail.contains("oxygen off")
+        if tail.contains("oxygen shut down")
+            || tail.contains("oxygen shutdown")
+            || tail.contains("oxygen quit")
+            || tail.contains("oxygen exit")
+            || tail.contains("oxygen close")
+        {
+            matched = .shutdown
+        } else if tail.contains("oxygen off")
             || tail.contains("oxygen turn off")
             || tail.contains("oxygen stop")
             || tail.contains("oxygen disable")
@@ -931,6 +939,18 @@ private func oxygenShowHUDNotifyCallback(
     }
 }
 
+private func oxygenQuitNotifyCallback(
+    _ center: CFNotificationCenter?,
+    _ observer: UnsafeMutableRawPointer?,
+    _ name: CFNotificationName?,
+    _ object: UnsafeRawPointer?,
+    _ userInfo: CFDictionary?
+) {
+    DispatchQueue.main.async {
+        AppDelegate.shared?.quitCleanly()
+    }
+}
+
 // MARK: - AppDelegate
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -1035,6 +1055,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             center,
             observer,
             CFNotificationName("com.oxygen.hud.show" as CFString),
+            nil
+        )
+        CFNotificationCenterRemoveObserver(
+            center,
+            observer,
+            CFNotificationName("com.oxygen.hud.quit" as CFString),
             nil
         )
     }
@@ -1146,6 +1172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.startInteractiveSession()
             case .off:
                 self.performAction("off", source: "Voice")
+            case .shutdown:
+                self.shutDownCompletely()
             }
         }
     }
@@ -1193,6 +1221,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let quitItem = NSMenuItem(title: "Quit Oxygen HUD", action: #selector(AppDelegate.quitApp), keyEquivalent: "")
             quitItem.target = self
             menu.addItem(quitItem)
+
+            let shutdownItem = NSMenuItem(title: "Shut Down Oxygen Completely", action: #selector(AppDelegate.shutDownCompletely), keyEquivalent: "")
+            shutdownItem.target = self
+            menu.addItem(shutdownItem)
             return menu
         }
     }
@@ -1268,6 +1300,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let quitItem = NSMenuItem(title: "Quit Oxygen HUD", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
+
+        let shutdownItem = NSMenuItem(title: "Shut Down Oxygen Completely", action: #selector(shutDownCompletely), keyEquivalent: "")
+        shutdownItem.target = self
+        menu.addItem(shutdownItem)
 
         statusItem.menu = menu
         refreshUI()
@@ -1391,6 +1427,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             observer,
             oxygenShowHUDNotifyCallback,
             "com.oxygen.hud.show" as CFString,
+            nil,
+            .deliverImmediately
+        )
+        CFNotificationCenterAddObserver(
+            center,
+            observer,
+            oxygenQuitNotifyCallback,
+            "com.oxygen.hud.quit" as CFString,
             nil,
             .deliverImmediately
         )
@@ -1536,7 +1580,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func quitApp() {
+        quitCleanly()
+    }
+
+    func quitCleanly() {
+        wakeListener.stopAll()
+        floatingHUD.hide()
         NSApp.terminate(nil)
+    }
+
+    @objc func shutDownCompletely() {
+        wakeListener.stopAll()
+        floatingHUD.hide()
+        postSystemNotification(
+            title: "Oxygen Shut Down",
+            subtitle: "Stopping sessions, Whisper, Ollama model, and HUD"
+        )
+        workQueue.async { [weak self] in
+            guard let self = self else { return }
+            _ = self.runToggleCLI("shutdown")
+            DispatchQueue.main.async {
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     private func startInteractiveSession() {

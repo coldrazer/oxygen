@@ -59,6 +59,15 @@ pub(super) fn parse(text: &str) -> Option<Update> {
         .iter()
         .any(|connector| lower.contains(connector))
     {
+        let normalized = lower.trim_end_matches(['.', '!', '。', '！']);
+        for prefix in ["hey oxygen,", "hay oxygen,", "ok oxygen,", "oxygen,"] {
+            if let Some(rest) = normalized.strip_prefix(prefix) {
+                let rest = rest.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+                if is_shutdown_phrase(&rest) {
+                    return Some(Update::Ready(Action::Stop));
+                }
+            }
+        }
         return None;
     }
     if lower.starts_with("open ") {
@@ -67,6 +76,9 @@ pub(super) fn parse(text: &str) -> Option<Update> {
 
     let phrase = lower.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
     let phrase = phrase.trim_end_matches(['.', '!', '。', '！']);
+    if is_shutdown_phrase(phrase) {
+        return Some(Update::Ready(Action::Stop));
+    }
     let action = match phrase {
         "clear" | "clear screen" | "clear annotations" | "clear overlay" | "清除标注"
         | "清空标注" => Action::Clear,
@@ -76,6 +88,36 @@ pub(super) fn parse(text: &str) -> Option<Update> {
         },
     };
     Some(Update::Ready(action))
+}
+
+fn is_shutdown_phrase(phrase: &str) -> bool {
+    let stripped = phrase
+        .strip_prefix("hey oxygen ")
+        .or_else(|| phrase.strip_prefix("hay oxygen "))
+        .or_else(|| phrase.strip_prefix("ok oxygen "))
+        .or_else(|| phrase.strip_prefix("oxygen "))
+        .unwrap_or(phrase);
+    matches!(
+        stripped,
+        "stop"
+            | "quit"
+            | "exit"
+            | "off"
+            | "shut down"
+            | "shutdown"
+            | "shut down completely"
+            | "turn off"
+            | "turn off completely"
+            | "close"
+            | "close oxygen"
+            | "stop oxygen"
+            | "shut down oxygen"
+            | "shutdown oxygen"
+            | "turn off oxygen"
+            | "quit oxygen"
+            | "exit oxygen"
+            | "oxygen off"
+    )
 }
 
 pub(super) fn parse_browser(text: &str, active_window: Option<&WindowInfo>) -> Option<Update> {
@@ -274,6 +316,27 @@ mod tests {
         }
         let long = format!("open https://example.com/{}", "界".repeat(60));
         assert_eq!(parse(&long), None);
+    }
+
+    #[test]
+    fn exact_shutdown_and_stop_phrases_terminate_immediately() {
+        for text in [
+            "stop",
+            "quit",
+            "exit",
+            "shut down",
+            "shut down completely.",
+            "Hey Oxygen, shut down completely!",
+            "Hay Oxygen shut down",
+            "oxygen off",
+            "Oxygen turn off!",
+            "close oxygen",
+            "stop oxygen",
+        ] {
+            assert_eq!(parse(text), Some(Update::Ready(Action::Stop)), "{text}");
+        }
+        assert_eq!(parse("turn off the lights"), None);
+        assert_eq!(parse("off"), Some(Update::Ready(Action::Stop)));
     }
 
     #[test]

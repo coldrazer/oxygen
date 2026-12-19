@@ -251,12 +251,16 @@ pub(super) struct Microphone {
 
 impl Owner {
     pub(super) async fn command(&mut self, text: String, reply: Option<Reply<()>>) {
-        let instant = self
-            .desktop
-            .capabilities()
-            .capture
-            .then(|| instant::parse(&text))
-            .flatten();
+        let parsed = instant::parse(&text);
+        let instant = if matches!(parsed, Some(Update::Ready(Action::Stop))) {
+            parsed
+        } else {
+            self.desktop
+                .capabilities()
+                .capture
+                .then_some(parsed)
+                .flatten()
+        };
         let error = if matches!(self.status.state, Terminated | Paused | Reviewing) {
             Some(ControlError::Blocked(self.status.state))
         } else if text.trim().is_empty() {
@@ -686,7 +690,10 @@ impl Owner {
                     return;
                 }
                 if self.status.state == Running
-                    || (self.desktop.capabilities().capture && instant::parse(&text).is_some())
+                    || instant::parse(&text).is_some_and(|u| {
+                        matches!(u, Update::Ready(Action::Stop))
+                            || self.desktop.capabilities().capture
+                    })
                 {
                     self.command(text, None).await;
                     return;

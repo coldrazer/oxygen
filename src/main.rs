@@ -113,9 +113,9 @@ enum Command {
         headless: bool,
     },
     /// Show the moveable ON / START / OFF floating HUD or toggle Oxygen state (macOS).
-    #[command(after_help = examples!("hud", "hud on", "hud off", "hud toggle", "hud status"))]
+    #[command(after_help = examples!("hud", "hud on", "hud off", "hud toggle", "hud shutdown", "hud status"))]
     Hud {
-        /// Action to perform: show (default), on, off, toggle, or status.
+        /// Action to perform: show (default), on, off, toggle, quit, shutdown, or status.
         #[arg(value_name = "ACTION", default_value = "show")]
         action: String,
     },
@@ -484,7 +484,7 @@ fn run_hud(action: &str) -> Result<(), Error> {
                     )
                 }
             }
-            "on" | "off" | "toggle" | "status" => {
+            "on" | "off" | "toggle" | "status" | "quit" | "shutdown" => {
                 let toggle = home.join(".local/bin/oxygen-toggle");
                 if toggle.exists() {
                     let status = std::process::Command::new(&toggle).arg(&action).status()?;
@@ -520,7 +520,7 @@ fn run_hud(action: &str) -> Result<(), Error> {
                 }
             }
             other => Err(format!(
-                "unknown hud action '{other}'; expected one of: show, on, off, toggle, status"
+                "unknown hud action '{other}'; expected one of: show, on, off, toggle, quit, shutdown, status"
             )
             .into()),
         }

@@ -1,8 +1,8 @@
 #!/usr/bin/python3
-"""Toggle Oxygen MCP access ON or OFF and stop active Oxygen processes.
+"""Toggle Oxygen MCP access ON or OFF, stop active processes, or shut down completely.
 
 Usage:
-  oxygen-toggle [toggle|on|off|status] [--notify] [--json]
+  oxygen-toggle [toggle|on|off|status|quit|shutdown] [--notify] [--json]
 """
 
 import argparse
@@ -22,6 +22,8 @@ CONFIG_DIR = Path(
 )
 STATE_FILE = CONFIG_DIR / "mcp.state"
 LOCK_FILE = CONFIG_DIR / ".toggle.lock"
+CONFIG_TOML = CONFIG_DIR / "config.toml"
+WHISPER_PLIST = HOME / "Library" / "LaunchAgents" / "com.oxygen.whisper.plist"
 MCP_CONFIG = Path(
     os.environ.get(
         "ANTIGRAVITY_MCP_CONFIG",
@@ -29,7 +31,9 @@ MCP_CONFIG = Path(
     )
 )
 AGY_BIN = os.environ.get("AGY_BIN", str(HOME / ".local" / "bin" / "agy"))
-DARWIN_NOTIFY_NAME = b"com.oxygen.hud.stateChanged"
+OLLAMA_BIN = "/opt/homebrew/bin/ollama"
+DARWIN_NOTIFY_STATE = b"com.oxygen.hud.stateChanged"
+DARWIN_NOTIFY_QUIT = b"com.oxygen.hud.quit"
 
 
 def read_state() -> str:
@@ -72,7 +76,7 @@ def stop_oxygen_processes() -> int:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        deadline = time.monotonic() + 0.35
+        deadline = time.monotonic() + 0.45
         while time.monotonic() < deadline:
             check = subprocess.run(
                 ["/usr/bin/pgrep", "-x", "oxygen"],
@@ -90,6 +94,87 @@ def stop_oxygen_processes() -> int:
     except Exception:
         pass
     return killed
+
+
+def stop_whisper_service() -> bool:
+    """Stop the local whisper-server LaunchAgent if installed."""
+    if sys.platform != "darwin":
+        return False
+    stopped = False
+    try:
+        uid = os.getuid()
+        res = subprocess.run(
+            ["/bin/launchctl", "bootout", f"gui/{uid}/com.oxygen.whisper"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            stopped = True
+    except Exception:
+        pass
+    try:
+        subprocess.run(
+            ["/usr/bin/pkill", "-TERM", "-f", "/whisper-server .*com\\.oxygen|\\.config/oxygen/models/"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        pass
+    return stopped
+
+
+def start_whisper_service_if_needed() -> bool:
+    """Start the local whisper-server LaunchAgent if configured for local Whisper STT."""
+    if sys.platform != "darwin" or not WHISPER_PLIST.exists():
+        return False
+    try:
+        if CONFIG_TOML.exists():
+            text = CONFIG_TOML.read_text(encoding="utf-8")
+            if 'speech = "whisper"' not in text:
+                return False
+        uid = os.getuid()
+        check = subprocess.run(
+            ["/bin/launchctl", "print", f"gui/{uid}/com.oxygen.whisper"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if check.returncode == 0:
+            return True
+        res = subprocess.run(
+            ["/bin/launchctl", "bootstrap", f"gui/{uid}", str(WHISPER_PLIST)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def unload_ollama_models() -> None:
+    """Unload any loaded local Ollama vision model to free memory on complete shutdown."""
+    if not (os.path.isfile(OLLAMA_BIN) and os.access(OLLAMA_BIN, os.X_OK)):
+        return
+    try:
+        ps = subprocess.run(
+            [OLLAMA_BIN, "ps"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+        )
+        for line in ps.stdout.splitlines()[1:]:
+            parts = line.split()
+            if parts and parts[0].startswith(("qwen3-vl", "qwen3")):
+                subprocess.run(
+                    [OLLAMA_BIN, "stop", parts[0]],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                )
+    except Exception:
+        pass
 
 
 def update_antigravity_mcp(enable: bool) -> Tuple[bool, str]:
@@ -127,25 +212,30 @@ def update_antigravity_mcp(enable: bool) -> Tuple[bool, str]:
     return False, "oxygen entry not found in mcp_config.json"
 
 
-def post_darwin_notification() -> None:
+def post_darwin_notification(name: bytes) -> None:
     try:
         lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
         lib.notify_post.argtypes = [ctypes.c_char_p]
         lib.notify_post.restype = ctypes.c_uint32
-        lib.notify_post(DARWIN_NOTIFY_NAME)
+        lib.notify_post(name)
     except Exception:
         pass
 
 
-def send_macos_notification(state: str, stopped: int) -> None:
-    if state == "on":
+def send_macos_notification(state: str, stopped: int, full_shutdown: bool = False) -> None:
+    if full_shutdown:
+        msg = "Oxygen shut down completely (HUD, Whisper, and active sessions stopped)."
+        subtitle = "Status: SHUT DOWN"
+    elif state == "on":
         msg = "Oxygen MCP enabled."
+        subtitle = "Status: ON"
     else:
         suffix = f" ({stopped} active process stopped)" if stopped > 0 else ""
         msg = f"Oxygen MCP disabled{suffix}."
+        subtitle = "Status: OFF"
     script = (
         f'display notification "{msg}" with title "Oxygen" '
-        f'subtitle "Status: {state.upper()}"'
+        f'subtitle "{subtitle}"'
     )
     try:
         subprocess.Popen(
@@ -165,11 +255,38 @@ def apply_action(action: str, notify: bool) -> dict:
         if action == "status":
             return {"state": current, "changed": False, "stopped": 0}
 
+        if action in ("quit", "shutdown"):
+            write_state("off")
+            stopped = stop_oxygen_processes()
+            whisper_stopped = stop_whisper_service()
+            unload_ollama_models()
+            mcp_ok, mcp_detail = update_antigravity_mcp(enable=False)
+            post_darwin_notification(DARWIN_NOTIFY_STATE)
+            post_darwin_notification(DARWIN_NOTIFY_QUIT)
+            if notify:
+                send_macos_notification("off", stopped, full_shutdown=True)
+            return {
+                "state": "off",
+                "shutdown": True,
+                "previous": current,
+                "changed": True,
+                "stopped": stopped,
+                "whisper_stopped": whisper_stopped,
+                "mcp_updated": mcp_ok,
+                "mcp_detail": mcp_detail,
+            }
+
         target = ("off" if current == "on" else "on") if action == "toggle" else action
         write_state(target)
-        stopped = stop_oxygen_processes() if target == "off" else 0
+        if target == "off":
+            stopped = stop_oxygen_processes()
+            whisper_stopped = stop_whisper_service()
+        else:
+            stopped = 0
+            whisper_stopped = False
+            start_whisper_service_if_needed()
         mcp_ok, mcp_detail = update_antigravity_mcp(enable=(target == "on"))
-        post_darwin_notification()
+        post_darwin_notification(DARWIN_NOTIFY_STATE)
         if notify:
             send_macos_notification(target, stopped)
         return {
@@ -177,6 +294,7 @@ def apply_action(action: str, notify: bool) -> dict:
             "previous": current,
             "changed": target != current,
             "stopped": stopped,
+            "whisper_stopped": whisper_stopped,
             "mcp_updated": mcp_ok,
             "mcp_detail": mcp_detail,
         }
@@ -185,13 +303,13 @@ def apply_action(action: str, notify: bool) -> dict:
 def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="oxygen-toggle",
-        description="Turn Oxygen MCP access ON or OFF.",
+        description="Turn Oxygen ON/OFF, or shut it down completely.",
     )
     parser.add_argument(
         "action",
         nargs="?",
         default="toggle",
-        choices=["toggle", "on", "off", "status"],
+        choices=["toggle", "on", "off", "status", "quit", "shutdown"],
         help="Action to perform (default: toggle)",
     )
     parser.add_argument(
@@ -210,7 +328,7 @@ def main(argv: Optional[list] = None) -> int:
     if args.as_json:
         print(json.dumps(result))
     else:
-        print(result["state"])
+        print("shutdown" if result.get("shutdown") else result["state"])
     return 0
 
 

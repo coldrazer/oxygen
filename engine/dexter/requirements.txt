@@ -3,7 +3,7 @@ dexter-interfaces @ https://codeload.github.com/Steelman-Labs/dexter/tar.gz/959f
 dexter-server @ https://codeload.github.com/Steelman-Labs/dexter/tar.gz/959f53a545d23359ad28ee374ba9b7fcd1718692#subdirectory=server
 transformers==5.3.0
 lerobot==0.5.1
-torch==2.10.0
+torch==2.13.0
 torchvision==0.25.0
 flash-linear-attention==0.5.2
 numpy==2.2.6
